@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>My Health</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src https://script.google.com https://script.googleusercontent.com; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="My Health">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#2a363f">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="icon" type="image/png" href="icon.png">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="bar">
+  <nav class="tabs" aria-label="Sections">
+    <button type="button" data-go="today">Overview</button>
+    <button type="button" data-go="sleep">Recovery</button>
+    <button type="button" data-go="strength">Strength</button>
+    <button type="button" data-go="body">Body</button>
+  </nav>
+  <div class="days" id="days">
+    <button type="button" id="earlier" aria-label="Day before"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
+    <button type="button" class="cap" id="date" title="Back to today"></button>
+    <button type="button" id="later" aria-label="Day after"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
+  </div>
+  <button type="button" class="sync" id="sync" aria-label="Refresh"><span id="stamp"></span>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.4-5.7M20 3v4h-4"/></svg></button>
+</header>
+<main>
+  <form class="welcome" id="welcome" hidden>
+    <h1>Connect your Google Sheet</h1>
+    <p class="soft">In your “My Health Data” Sheet, choose My Health, then Connect my iPhone. Scan the code, or paste the link here.</p>
+    <label>Link<input id="client-id" type="password" autocomplete="off" required></label>
+    <input id="client-secret" hidden>
+    <button class="main-button" id="sign-in">Connect</button>
+    <p class="soft" id="welcome-note" role="status"></p>
+  </form>
+  <div id="faults"></div>
+  <section id="view-today" hidden></section>
+  <section id="view-strength" hidden></section>
+  <section id="view-body" hidden></section>
+  <section id="view-sleep" hidden></section>
+</main>
+<script src="bridge.js"></script>
+<script src="model.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
