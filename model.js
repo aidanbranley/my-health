@@ -177,6 +177,15 @@ const Model = (() => {
     };
   }
 
-  return {table, workouts, health, lifting, dayOf, at, shift, mean, one, monday, musclesOf, sharesOf, recovery, DAY};
+  /* The few numbers the widgets show, on the Mac and on the iPhone */
+  function summary(H, G, today) {
+    const last = (pts) => pts && pts.length ? pts[pts.length - 1] : null, y = (pts) => last(pts) ? last(pts).y : null, fresh = (pts) => last(pts) && last(pts).day >= shift(today, -1) ? last(pts).y : null;
+    const slept = H ? fresh(H.sleep) : null, minutes = slept == null ? 0 : Math.round(slept * 60);
+    return {recovery: H ? fresh(H.recovery) : null, sleep: slept == null ? null : Math.floor(minutes / 60) + ':' + String(minutes % 60).padStart(2, '0'),
+      strength: G && G.move != null ? G.move * 100 : null, up: G ? G.up : 0, flat: G ? G.flat : 0, down: G ? G.down : 0, sets: G ? G.sets7 : null, usual: G ? G.setsUsual : null,
+      muscles: G ? G.muscles.filter((m) => m.move != null).map((m) => ({name: m.name, move: m.move * 100, trend: m.trend})) : [], weight: H ? y(H.weight) : null, fat: H ? y(H.fat) : null, resting: H ? y(H.rhr) : null};
+  }
+
+  return {table, workouts, health, summary, lifting, dayOf, at, shift, mean, one, monday, musclesOf, sharesOf, recovery, DAY};
 })();
 if (typeof module !== 'undefined') module.exports = Model;

@@ -34,6 +34,27 @@ window.phone = async ({action, id}) => {
   return held;
 };
 
+/* What the iPhone widget's app, Scriptable, needs: a short starter with this phone's key. It keeps the last good copy of the widget's code, so it also works offline. */
+window.phone.widgetCode = () => `// My Health widget. Private: the key below can read your data. Don't share this.
+const link = ${JSON.stringify(link)}, home = ${JSON.stringify(location.origin + location.pathname.replace(/[^/]*$/, ''))};
+const fm = FileManager.local(), folder = fm.joinPath(fm.documentsDirectory(), 'my-health');
+if (!fm.fileExists(folder)) fm.createDirectory(folder);
+async function part(name) {
+  const file = fm.joinPath(folder, name);
+  try {
+    const ask = new Request(home + name); ask.timeoutInterval = 15;
+    const code = await ask.loadString();
+    if (ask.response.statusCode === 200 && code.includes('module.exports')) fm.writeString(file, code);
+  } catch (e) { if (!fm.fileExists(file)) throw e; }
+  const module = {exports: null};
+  new Function('module', fm.readString(file))(module);
+  return module.exports;
+}
+const Model = await part('model.js'), show = await part('widget.js');
+await show(link, Model, folder);
+Script.complete();
+`;
+
 /* In Safari rather than on the home screen: say how to add it */
 const added = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
 if (!added && link && /iPhone|iPad/.test(navigator.userAgent)) document.addEventListener('DOMContentLoaded', () => {

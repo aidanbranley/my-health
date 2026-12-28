@@ -186,7 +186,18 @@ function today() {
   if (G) graph('Strength', 'up', 'strength', level(G.line.slice(-12), 'Overall', {short: true}), 'All lifts together. ' + LINE);
   if (H && H.weight.length) graph('Weight', 'scale', 'body', chart(H.weight.slice(-10).map((p) => ({...p, lines: [dec(p.y) + ' lb', nice(p.day)]})), {color: 'var(--slate)', fmt: dec, label: 'Your latest weigh-ins', short: true}), H.weight.length > 10 ? 'Your last 10 weigh-ins.' : null);
   const muscles = G ? part('Strength by muscle', SPAN, h('div', {class: 'moves plain'}, legend(), G.muscles.map((m) => swing(m, null, () => openMuscle(m.name))))) : tell('Connect your lifts', 'In your Sheet: My Health, then Connect Hevy');
-  el.replaceChildren(h('div', {class: 'rings'}, rings), h('div', {class: 'two'}, muscles, part('My dashboard', 'vs. previous 30 days', rows)), h('div', {class: 'two'}, graphs));
+  el.replaceChildren(h('div', {class: 'rings'}, rings), h('div', {class: 'two'}, muscles, part('My dashboard', 'vs. previous 30 days', rows)), h('div', {class: 'two'}, graphs), ...[getWidget()].filter(Boolean));
+}
+
+/* On the iPhone: how to get the widget, which runs in the free Scriptable app */
+function getWidget() {
+  if (!window.phone || !window.phone.widgetCode) return null;
+  const said = h('p', {class: 'soft', role: 'status'});
+  const copy = async () => { try { await navigator.clipboard.writeText(window.phone.widgetCode()); said.textContent = 'Copied. Now open Scriptable. Don’t share this code: it can read your data.'; } catch (e) { said.textContent = 'Your iPhone didn’t allow copying. Tap the button again.'; } };
+  return h('details', {class: 'how', id: 'get-widget'}, h('summary', null, 'Get the iPhone widget'),
+    h('ol', null, h('li', null, 'Install the free app ', h('a', {href: 'https://apps.apple.com/app/scriptable/id1405459188'}, 'Scriptable'), '.'), h('li', null, 'Come back here and tap Copy widget.'), h('li', null, 'In Scriptable, tap +, paste, then tap the play button. You should see your circles.'),
+      h('li', null, 'Name the script My Health and tap Done.'), h('li', null, 'Touch and hold your home screen, add a Scriptable widget, then touch and hold it, tap Edit Widget and pick My Health.')),
+    h('button', {type: 'button', class: 'main-button', onclick: copy}, 'Copy widget'), said);
 }
 
 /* A lift's latest sessions: every set, and how they changed from the time before */
@@ -285,11 +296,9 @@ const mark = () => {
 const VIEWS = {today, sleep, strength, body: bodyView}, MOVED = {heart: 'sleep', activity: 'strength'}; // older names still used by the Mac menu
 /* The Mac widget's numbers, always for today */
 function forWidget() {
-  const H = state.health, G = state.gym, last = (pts) => pts && pts.length ? pts[pts.length - 1] : null;
+  const H = state.health, G = state.gym;
   if (STILL || window.phone || !state.raw || state.day !== state.raw.today || !H && !G) return;
-  const summary = {recovery: H && fresh(H.recovery) ? last(H.recovery).y : null, sleep: H && fresh(H.sleep) ? hours(last(H.sleep).y).replace('h ', ':').replace('m', '') : null,
-    strength: G && G.move != null ? G.move * 100 : null, up: G ? G.up : 0, flat: G ? G.flat : 0, down: G ? G.down : 0, sets: G && G.sets7, usual: G && G.setsUsual,
-    muscles: G ? G.muscles.filter((m) => m.move != null).map((m) => ({name: m.name, move: m.move * 100, trend: m.trend})) : [], weight: H && last(H.weight) ? last(H.weight).y : null, fat: H && last(H.fat) ? last(H.fat).y : null, resting: H && last(H.rhr) ? last(H.rhr).y : null};
+  const summary = Model.summary(H, G, state.day);
   mac('widget', {summary: JSON.stringify(summary)}).catch(() => {});
 }
 function render() {
