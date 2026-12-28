@@ -197,10 +197,12 @@ function change(p) {
   if (!p.vs) return [p.light ? 'Light day' : 'First', '', ''];
   const {move, lb, reps, sets} = p.vs, size = Math.abs(move * 100), n = (v, one, many) => (v > 0 ? '+' : '−') + Math.abs(v) + ' ' + (Math.abs(v) === 1 ? one : many);
   const parts = [one(lb) && n(one(lb), 'lb a set', 'lb a set'), reps && n(reps, 'rep', 'reps'), sets && n(sets, 'set', 'sets')].filter(Boolean).join(', ');
-  return [size < .05 ? 'Same' : (move > 0 ? '+' : '−') + (size < 10 ? one(size) : Math.round(size)) + '%', size < .05 ? '' : move > 0 ? 'good' : 'bad', parts];
+  /* Earlier or later in the workout than last time: say so, and don't color it as strength gained or lost */
+  const order = p.vs.alike ? '' : `Done ${p.before > p.vs.before ? 'more tired' : 'fresher'}: ${p.before} earlier sets on the same muscles, ${p.vs.before} last time`;
+  return [size < .05 ? 'Same' : (move > 0 ? '+' : '−') + (size < 10 ? one(size) : Math.round(size)) + '%', size < .05 || order ? '' : move > 0 ? 'good' : 'bad', parts, order];
 }
-const history = (l, n) => h('div', {class: 'log'}, l.points.slice(-n).reverse().map((p) => { const [text, tone, parts] = change(p);
-  return h('div', {class: 'session'}, h('span', {class: 'soft'}, short(p.day)), h('span', null, setsText(l, p)), h('span', {class: 'num ' + tone}, text, parts && h('small', null, parts))); }));
+const history = (l, n) => h('div', {class: 'log'}, l.points.slice(-n).reverse().map((p) => { const [text, tone, parts, order] = change(p);
+  return h('div', {class: 'session'}, h('span', {class: 'soft'}, short(p.day)), h('span', null, setsText(l, p), order && h('small', {class: 'order'}, order)), h('span', {class: 'num ' + tone}, text, parts && h('small', null, parts))); }));
 
 /* Strength: how strong, by muscle or by lift, then how much work went in */
 function strength() {
@@ -217,7 +219,7 @@ function strength() {
   else if (byMuscle) { const last = (l) => l.points[l.points.length - 1].day, now = pick.lifts.filter((l) => last(l) >= shift(state.day, -28)), past = pick.lifts.filter((l) => !now.includes(l));
     detail = board(pick.name, pick.move == null ? '–' : pct(pick.move), '', pick.move == null ? `No lift to compare in these 4 weeks. Last trained ${nice(pick.last)}.` : SPAN,
       h('div', null, level(inRange(pick.line), pick.name, {short: true}), h('p', {class: 'soft each'}, LINE),
-        now.map((l) => h('div', {class: 'lift'}, h('button', {type: 'button', class: 'to', onclick: () => showLift(l)}, h('h2', null, l.name), h('span', {class: 'num', style: 'color:' + COLOR[l.trend]}, l.move == null ? '' : pct(l.move)), h('span', {class: 'more', 'aria-hidden': 'true'}, '›')), history(l, 4))),
+        now.map((l) => h('div', {class: 'lift'}, h('button', {type: 'button', class: 'to', onclick: () => showLift(l)}, h('h2', null, l.name, pick.helps.has(l) && h('small', {class: 'soft'}, 'Helper, counts half')), h('span', {class: 'num', style: 'color:' + COLOR[l.trend]}, l.move == null ? '' : pct(l.move)), h('span', {class: 'more', 'aria-hidden': 'true'}, '›')), history(l, 4))),
         past.length ? h('div', {class: 'lift'}, h('h2', {class: 'soft'}, 'Not done lately'), past.map((l) => h('button', {type: 'button', class: 'session to-lift', onclick: () => showLift(l)}, h('span', {class: 'soft'}, short(last(l))), h('span', null, l.name), h('span', {class: 'more', 'aria-hidden': 'true'}, '›')))) : null)); }
   else { const l = pick, lb = l.unit === 'lb', latest = l.points[l.points.length - 1], f = (y) => sign(y, '%');
     detail = board(l.name, l.move == null ? '–' : pct(l.move), '', l.move == null ? `Nothing to compare in these 4 weeks. Last done ${nice(latest.day)}.` : SPAN,
@@ -231,7 +233,7 @@ function strength() {
   el.replaceChildren(h('div', {class: 'hero'}, RINGS.strength(G), part('Your muscles', SPAN, group('up', 'Going up', 'up'), group('flat', 'Flat', 'flat'), group('down', 'Going down', 'down'))),
     h('div', {class: 'card'}, h('div', {class: 'head'}, h('h2', null, 'Overall strength'), range()), level(inRange(G.line), 'Overall', {short: true}), h('p', {class: 'soft each'}, LINE)),
     h('div', {class: 'two'}, h('div', {class: 'card'}, h('div', {class: 'head'}, h('div', {class: 'range', role: 'group', 'aria-label': 'Show'}, tab('muscles', 'Muscles'), tab('lifts', 'Lifts')), h('span', {class: 'soft'}, SPAN)), legend(), list,
-      h('details', {class: 'how soft'}, h('summary', null, 'How the % works'), h('p', null, 'Every set counts. Each session is compared with an earlier one set by set: your strongest set with your strongest, second with second, and so on. More weight or more reps in any of them raises the %, and one extra rep is worth about as much as 2.5% more weight. Extra sets don’t raise it, since those are volume. The % compares your last 2 weeks with the 2 weeks before. A muscle is the average of its lifts, and within 1% counts as flat. Unusually light days are left out.'))), h('div', {class: 'stick'}, detail)),
+      h('details', {class: 'how soft'}, h('summary', null, 'How the % works'), h('p', null, 'Every set counts. Each session is compared with an earlier one set by set: your strongest set with your strongest, second with second, and so on. More weight or more reps in any of them raises the %, and one extra rep is worth about as much as 2.5% more weight. Extra sets don’t raise it, since those are volume. The % compares your last 2 weeks with the 2 weeks before. A lift counts fully for its main muscles and half for its helpers: dips count for chest and triceps, pull-ups for back and half for biceps. Sessions are compared with ones done at a similar point in the workout where there are enough. If not, that lift counts half. Within 1% counts as flat. Unusually light days are left out.'))), h('div', {class: 'stick'}, detail)),
     ...volume(G, H));
   list.scrollTop = top;
 }
@@ -245,6 +247,7 @@ function volume(G, H) {
   return [h('div', {id: 'volume'}, board('Set volume', String(G.sets7), 'sets in 7 days', `${loadWords(G)[0]}, from ${last7.length} workout${last7.length === 1 ? '' : 's'}.` + (G.setsUsual ? ` The dashed line is your usual week, ${int(G.setsUsual)} sets.` : ''),
     chart(w.map((x) => ({day: x.day, y: x.sets, lines: [`${x.sets} sets`, `${x.y} workout${x.y === 1 ? '' : 's'}`, 'Week of ' + short(x.day)]})), {bars: true, color: 'var(--blue)', label: 'Sets in each week', usual: G.setsUsual, short: true}),
     full.length ? [stat('Workouts a week', String(one(mean(full.map((x) => x.y)))), '', 'Last 4 full weeks'), stat('Gym time a week', String(one(mean(full.map((x) => x.minutes)) / 60)), 'h', 'Last 4 full weeks'), stat('All workouts', String(G.list.length), '', 'Since ' + short(G.list[0].day))] : null)),
+  part('Sets by muscle', 'Last 7 days, helpers count half', h('div', {class: 'two tight'}, [...G.muscles].sort((a, b) => b.sets7 - a.sets7).map((m) => fact('lift', m.name, String(one(m.sets7)), 'sets', {sub: m.setsUsual == null ? '' : 'Usually ' + one(m.setsUsual)})))),
   part('Latest workouts', null, h('div', {class: 'two tight'}, log.sort((a, b) => b.key.localeCompare(a.key)).slice(0, 8).map((e) =>
     h('div', {class: 'did'}, h('span', {class: 'pill num', style: 'background:' + e.color}, icon(e.pic, '#fff', 2.3), h('span', null, e.value, h('small', null, ' ' + e.unit))), h('span', {class: 'cap'}, e.name), h('span', {class: 'when'}, nice(e.key), h('br'), e.note || clock(e.key.replace(' ', 'T')))))))];
 }

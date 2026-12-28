@@ -12,14 +12,20 @@ const Model = (() => {
   const monday = (day) => shift(day, -((at(day).getDay() + 6) % 7));
 
   /* The main muscles each lift works, by its name in Hevy. The first line that matches wins, so narrow names come first. */
+  const main = (...names) => Object.fromEntries(names.map((n) => [n, 1])), help = (...names) => Object.fromEntries(names.map((n) => [n, .5]));
   const MUSCLES = [
-    [/calf|calves/i, ['Calves']], [/hamstring|leg curl|nordic|romanian|stiff/i, ['Hamstrings']], [/leg extension/i, ['Quads']], [/hip thrust|glute|kickback \(cable|abduct/i, ['Glutes']],
-    [/deadlift|good morning/i, ['Hamstrings', 'Glutes']], [/squat|lunge|leg press|step up/i, ['Quads', 'Glutes']],
-    [/tricep|pushdown|skull|close grip bench|dip\b/i, ['Triceps']], [/reverse fly|rear delt|face pull|shoulder|overhead press|military|arnold|lateral raise|front raise|upright/i, ['Shoulders']],
-    [/crunch|plank|sit ?up|leg raise|knee raise|\bab\b|russian twist/i, ['Core']], [/bench|chest|push ?up|\bfly|pec/i, ['Chest']],
-    [/pull ?up|chin ?up|row|pulldown|pullover|shrug/i, ['Back']], [/curl/i, ['Biceps']],
+    [/calf|calves/i, main('Calves')], [/romanian|stiff|good morning/i, {...main('Hamstrings', 'Glutes'), ...help('Back')}], [/hamstring|leg curl|nordic/i, main('Hamstrings')], [/leg extension/i, main('Quads')],
+    [/hip thrust|glute bridge/i, {...main('Glutes'), ...help('Hamstrings')}], [/glute|kickback \(cable|abduct/i, main('Glutes')],
+    [/deadlift/i, {...main('Hamstrings', 'Glutes'), ...help('Quads', 'Back')}], [/squat|lunge|leg press|step up/i, main('Quads', 'Glutes')],
+    [/bench dip/i, {...main('Triceps'), ...help('Chest', 'Shoulders')}], [/\bdips?\b|close grip bench/i, {...main('Chest', 'Triceps'), ...help('Shoulders')}], [/tricep|pushdown|skull/i, main('Triceps')],
+    [/reverse fly|rear delt|face pull/i, {...main('Shoulders'), ...help('Back')}], [/shoulder press|overhead press|military|arnold/i, {...main('Shoulders'), ...help('Triceps')}], [/shoulder|lateral raise|front raise|upright/i, main('Shoulders')],
+    [/crunch|plank|sit ?up|leg raise|knee raise|\bab\b|russian twist/i, main('Core')], [/\bfly|pec deck/i, main('Chest')], [/bench|chest|push ?up/i, {...main('Chest'), ...help('Triceps', 'Shoulders')}],
+    [/pullover|shrug/i, main('Back')], [/pull ?up|chin ?up|row|pulldown/i, {...main('Back'), ...help('Biceps')}], [/curl/i, main('Biceps')],
   ];
-  const musclesOf = (name) => (MUSCLES.find(([words]) => words.test(name)) || [0, []])[1];
+  /* Which muscles a lift trains, by its name. A main muscle counts 1 and a helper counts a half, the way the largest review of set counting found fits best
+     (Pelland and others, 2024). Which muscle is main and which one helps is our own reading of the usual anatomy. */
+  const sharesOf = (name) => (MUSCLES.find(([words]) => words.test(name)) || [0, {}])[1];
+  const musclesOf = (name) => Object.keys(sharesOf(name)).filter((m) => sharesOf(name)[m] === 1);
   /* One rep more or less is about 3%, so anything within 3% is flat. */
   const trendOf = (move) => move == null ? 'new' : Math.round(move * 100) > 1 ? 'up' : Math.round(move * 100) < -1 ? 'down' : 'flat';
 
@@ -91,53 +97,71 @@ const Model = (() => {
       return {id: w.id, title: w.title, when: w.start_time, day: dayOf(w.start_time), minutes: w.end_time ? Math.round((new Date(w.end_time) - new Date(w.start_time)) / 6e4) : null, sets};
     }).sort((a, b) => a.when.localeCompare(b.when));
 
+    /* How tired the muscles already were: the sets done earlier in the workout, on other lifts, that used any of the same muscles */
+    list.forEach((w) => {
+      w.before = {};
+      w.sets.forEach((s, i) => { if (s.exercise in w.before) return; const mine = sharesOf(s.exercise);
+        w.before[s.exercise] = w.sets.slice(0, i).filter((q) => q.reps > 0 && Object.keys(sharesOf(q.exercise)).some((m) => mine[m])).length; });
+    });
+    const alike = (p, q) => Math.abs(p.before - q.before) < 2;
+
     const setsBetween = (from, to) => list.filter((w) => w.day >= from && w.day <= to).reduce((n, w) => n + w.sets.length, 0);
     const first = list.length ? list[0].day : today;
     const past = [1, 2, 3, 4].map((k) => [shift(today, -7 * k - 6), shift(today, -7 * k)]).filter(([from]) => from >= first).map(([a, b]) => setsBetween(a, b));
 
     const groups = new Map();
-    list.forEach((w) => w.sets.forEach((s) => { if (s.reps > 0) { if (!groups.has(s.exercise)) groups.set(s.exercise, []); groups.get(s.exercise).push({...s, id: w.id, day: w.day}); } }));
+    list.forEach((w) => w.sets.forEach((s) => { if (s.reps > 0) { if (!groups.has(s.exercise)) groups.set(s.exercise, []); groups.get(s.exercise).push({...s, id: w.id, day: w.day, before: w.before[s.exercise]}); } }));
     const lifts = [...groups].map(([name, sets]) => {
       const weighted = sets.filter((s) => s.lb > 0).length > sets.length / 2;
       const done = new Map();
-      sets.forEach((s) => { if (weighted && !(s.lb > 0)) return; if (!done.has(s.id)) done.set(s.id, {day: s.day, sets: []}); done.get(s.id).sets.push({lb: weighted ? s.lb : 0, reps: s.reps}); });
+      sets.forEach((s) => { if (weighted && !(s.lb > 0)) return; if (!done.has(s.id)) done.set(s.id, {day: s.day, before: s.before, sets: []}); done.get(s.id).sets.push({lb: weighted ? s.lb : 0, reps: s.reps}); });
       const points = [...done.values()], real = [];
       points.forEach((p, i) => {
         p.ranked = [...p.sets].sort((a, b) => worth(b) - worth(a));
         /* A session far below the lift's best of the last 90 days was a light day, not lost strength, so trends leave it out. */
         p.light = worth(p.ranked[0]) < .6 * Math.max(...points.slice(0, i + 1).filter((q) => q.day > shift(p.day, -90)).map((q) => worth(q.ranked[0])));
-        /* The lift's level: 100 is the first session. Each one is measured against the 4 before it, so one odd day doesn't shift the rest. */
-        const before = real.slice(-4); p.vs = before.length && !p.light ? versus(p.ranked, before[before.length - 1].ranked) : null; p.y = before.length ? middle(before.map((q) => q.y * (1 + versus(p.ranked, q.ranked).move))) : p.light ? null : 100;
+        /* The lift's level: 100 is the first session. Each one is measured against 4 before it, so one odd day doesn't shift the rest, and against ones done
+           at a similar point in the workout where there are any. */
+        const same = real.filter((q) => alike(p, q) && q.day > shift(p.day, -60)), before = (same.length ? same : real).slice(-4), prev = real[real.length - 1];
+        p.vs = prev && !p.light ? {...versus(p.ranked, prev.ranked), before: prev.before, alike: alike(p, prev)} : null;
+        p.y = before.length ? middle(before.map((q) => q.y * (1 + versus(p.ranked, q.ranked).move))) : p.light ? null : 100;
         if (!p.light) real.push(p);
       });
-      /* The last 2 weeks against the 2 weeks before: every session of one against every session of the other. The middle result counts, so one odd day changes little. */
+      /* The last 2 weeks against the 2 weeks before: every session of one against every session of the other. The middle result counts, so one odd day changes little.
+         Sessions with about as much earlier work for the same muscles are compared, as long as that leaves 2 on each side (or all there are). Otherwise every
+         session is, and the lift counts half in its muscles. */
       const recent = real.filter((p) => p.day > shift(today, -14)), prior = real.filter((p) => p.day <= shift(today, -14) && p.day > shift(today, -28));
-      const move = recent.length && prior.length ? middle(recent.flatMap((p) => prior.map((q) => versus(p.ranked, q.ranked).move))) : null;
+      const all = recent.flatMap((p) => prior.map((q) => [p, q])), fair = all.filter(([p, q]) => alike(p, q)), count = (pairs, side) => new Set(pairs.map((pair) => pair[side])).size;
+      const enough = [0, 1].every((side) => count(fair, side) >= Math.min(2, count(all, side))), used = enough ? fair : all;
+      const move = used.length ? middle(used.map(([p, q]) => versus(p.ranked, q.ranked).move)) : null;
+      const weight = Math.min(count(used, 0), count(used, 1)) * (enough ? 1 : .5);
       const top = points.reduce((a, b) => worth(b.ranked[0]) >= worth(a.ranked[0]) ? b : a, points[0]), last = real[real.length - 1];
-      return {name, unit: weighted ? 'lb' : 'reps', points, real, move, top: {...top.ranked[0], day: top.day}, since: real.length > 1 ? last.y / 100 - 1 : null, trend: trendOf(move), muscles: musclesOf(name), weight: Math.min(recent.length, prior.length),
+      return {name, unit: weighted ? 'lb' : 'reps', points, real, move, top: {...top.ranked[0], day: top.day}, since: real.length > 1 ? last.y / 100 - 1 : null, trend: trendOf(move), shares: sharesOf(name), weight, reordered: !enough,
         active: points[points.length - 1].day >= shift(today, -14)};
     }).filter((l) => l.points.length >= 3).sort((a, b) => b.active - a.active || b.points.length - a.points.length || a.name.localeCompare(b.name));
 
-    /* One line for a group of lifts: 100 is the first week, and each week moves it by how the level of each lift compares with the last week it was done.
+    /* One line for a group of lifts (for one muscle, a lift counts by its share): 100 is the first week, and each week moves it by how the level of each lift compares with the last week it was done.
        A lift that comes or goes never moves the line by itself. */
-    const line = (some) => {
+    const line = (some, share = () => 1) => {
       const last = new Map(), out = []; let level = 0;
       const start = some.map((l) => l.real[0].day).sort()[0]; if (!start) return out;
       for (let m = monday(start); m <= today; m = shift(m, 7)) {
         let sum = 0, any = false;
-        const inPlay = some.filter((l) => l.real.some((p) => p.day < shift(m, 7) && p.day >= shift(m, -21))).length;
+        const inPlay = some.filter((l) => l.real.some((p) => p.day < shift(m, 7) && p.day >= shift(m, -21))).reduce((n, l) => n + share(l), 0);
         some.forEach((l) => { const mine = l.real.filter((p) => p.day >= m && p.day < shift(m, 7)); if (!mine.length) return;
-          const y = mean(mine.map((p) => p.y)); if (last.has(l)) sum += Math.log(y / last.get(l)); last.set(l, y); any = true; });
+          const y = mean(mine.map((p) => p.y)); if (last.has(l)) sum += share(l) * Math.log(y / last.get(l)); last.set(l, y); any = true; });
         if (any) { level += sum / inPlay; out.push({day: m, y: 100 * Math.exp(level)}); }
       }
       return out;
     };
     /* A lift with more sessions on both sides counts for more */
-    const together = (some) => { const fit = some.filter((l) => l.move != null), n = fit.reduce((s, l) => s + l.weight, 0); return n ? fit.reduce((s, l) => s + l.move * l.weight, 0) / n : null; };
-    const muscles = [...new Set(lifts.flatMap((l) => l.muscles))].map((name) => {
-      const mine = lifts.filter((l) => l.muscles.includes(name)), move = together(mine);
-      const sets = list.filter((w) => w.day > shift(today, -28)).reduce((n, w) => n + w.sets.filter((s) => musclesOf(s.exercise).includes(name)).length, 0) / 4;
-      return {name, lifts: [...mine].sort((a, b) => b.points[b.points.length - 1].day.localeCompare(a.points[a.points.length - 1].day)), move, trend: trendOf(move), line: line(mine), sets, last: mine.map((l) => l.points[l.points.length - 1].day).sort().pop()};
+    const together = (some, share = () => 1) => { const fit = some.filter((l) => l.move != null), size = (l) => l.weight * share(l), n = fit.reduce((s, l) => s + size(l), 0); return n ? fit.reduce((s, l) => s + l.move * size(l), 0) / n : null; };
+    const setsFor = (name, from, to) => list.filter((w) => w.day >= from && w.day <= to).reduce((n, w) => n + w.sets.reduce((k, s) => k + (sharesOf(s.exercise)[name] || 0), 0), 0);
+    const latest = (l) => l.points[l.points.length - 1].day;
+    const muscles = [...new Set(lifts.flatMap((l) => Object.keys(l.shares)))].map((name) => {
+      const share = (l) => l.shares[name] || 0, mine = lifts.filter(share).sort((a, b) => share(b) - share(a) || latest(b).localeCompare(latest(a))), move = together(mine, share);
+      const usual = [1, 2, 3, 4].map((k) => [shift(today, -7 * k - 6), shift(today, -7 * k)]).filter(([from]) => from >= first).map(([a, b]) => setsFor(name, a, b));
+      return {name, lifts: mine, helps: new Set(mine.filter((l) => share(l) < 1)), move, trend: trendOf(move), line: line(mine, share), sets7: setsFor(name, shift(today, -6), today), setsUsual: mean(usual), last: mine.map(latest).sort().pop()};
     }).sort((a, b) => (b.move ?? -9) - (a.move ?? -9));
     const count = (t) => muscles.filter((m) => m.trend === t).length;
 
@@ -153,6 +177,6 @@ const Model = (() => {
     };
   }
 
-  return {table, workouts, health, lifting, dayOf, at, shift, mean, one, monday, musclesOf, recovery, DAY};
+  return {table, workouts, health, lifting, dayOf, at, shift, mean, one, monday, musclesOf, sharesOf, recovery, DAY};
 })();
 if (typeof module !== 'undefined') module.exports = Model;

@@ -85,7 +85,7 @@ button.tell:hover { background: #0d1215; }
 /* Sessions of a lift: day, sets, change */
 .lift { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); } .lift .to { grid-template-columns: 1fr auto auto; } .lift .to .num { font-size: 18px; }
 .session { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; gap: 12px; align-items: baseline; width: 100%; padding: 7px 0; font-size: 15px; border-top: 1px solid #ffffff0d; } .session:first-child { border-top: 0; }
-.session .num { font-size: 15px; font-weight: 600; color: var(--soft); text-align: right; white-space: nowrap; } .session .num small { display: block; font-size: 13px; font-weight: 500; color: var(--soft); } .session .num.good { color: var(--mint); } .session .num.bad { color: var(--amber); }
+.session .num { font-size: 15px; font-weight: 600; color: var(--soft); text-align: right; white-space: nowrap; } .session .order, .lift h2 small { display: block; font-size: 13px; font-weight: 500; color: var(--soft); text-transform: none; letter-spacing: 0; } .session .num small { display: block; font-size: 13px; font-weight: 500; color: var(--soft); } .session .num.good { color: var(--mint); } .session .num.bad { color: var(--amber); }
 .how { margin-top: 14px; } .how summary { cursor: pointer; font-weight: 600; color: var(--ink); min-height: 28px; } .how p { margin-top: 6px; line-height: 1.5; }
 .two.tight { gap: 8px 18px; }
 .stick { position: sticky; top: 104px; scroll-margin-top: calc(80px + env(safe-area-inset-top)); }
