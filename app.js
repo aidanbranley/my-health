@@ -320,36 +320,46 @@ const TAB = {today: 'ring', sleep: 'bolt', strength: 'up', body: 'scale'}; // ic
 document.querySelectorAll('[data-go]').forEach((b) => { b.prepend(icon(TAB[b.dataset.go])); b.addEventListener('click', () => open(b.dataset.go)); });
 addEventListener('hashchange', () => { const v = MOVED[location.hash.slice(1)] || location.hash.slice(1); if (VIEWS[v] && v !== state.view) open(v); });
 if (window.phone) pullDown(); else $('sync').addEventListener('click', refresh);
-/* On the iPhone, pulling down from the top updates, so the button is only the time of the last update. */
+/* On the iPhone, pulling down from the top updates, so the button is only the time of the last update.
+   The ring fills while pulling and spins after letting go. The page never waits long for a slow Sheet: it glides back and the small ring beside the time carries on. */
 function pullDown() {
-  const page = document.querySelector('main'), sign = h('div', {class: 'pull', 'aria-hidden': 'true'}), ENOUGH = 64, REST = 52;
-  const stamp = h('div', {class: 'sync', id: 'sync', role: 'status'}, $('stamp')), wheel = $('sync').querySelector('svg');
-  $('sync').replaceWith(stamp); sign.append(wheel); document.querySelector('.bar').append(sign);
+  const page = document.querySelector('main'), ENOUGH = 60, REST = 48;
+  const loop = () => { const box = h('span', {class: 'loop', 'aria-hidden': 'true'}); box.innerHTML = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" pathLength="100"/></svg>'; return box; };
+  const sign = h('div', {class: 'pull'}, loop()), arc = sign.querySelector('circle');
+  $('sync').replaceWith(h('div', {class: 'sync', id: 'sync', role: 'status'}, loop(), $('stamp')));
+  document.querySelector('.bar').append(sign); page.classList.add('pulls');
   let from = null, pulled = 0, held = false;
+  const wait = (ms) => new Promise((done) => setTimeout(done, ms));
   const place = (y, glide) => {
-    pulled = y; page.style.transition = sign.style.transition = glide ? '' : 'none';
-    page.style.transform = y ? `translateY(${y}px)` : ''; sign.style.opacity = Math.min(1, y / ENOUGH); sign.style.transform = `translateY(${y / 2}px)`;
-    if (!held) wheel.style.transform = `rotate(${y * 4}deg)`;
-    sign.classList.toggle('ready', y >= ENOUGH);
+    pulled = y;
+    page.classList.toggle('glide', !!glide); sign.classList.toggle('glide', !!glide);
+    page.style.transform = y || glide ? `translate3d(0,${y}px,0)` : ''; sign.style.transform = `translate3d(0,${y / 2}px,0)`;
+    if (held) return;
+    const part = Math.min(1, y / ENOUGH);
+    sign.style.opacity = part; arc.style.strokeDashoffset = 100 - 78 * part; sign.classList.toggle('ready', part === 1);
   };
   const move = (e) => {
     const t = e.touches[0], down = t.clientY - from.y, across = Math.abs(t.clientX - from.x);
     if (!from.on) {
+      if (down > across && scrollY <= 0 && e.cancelable) e.preventDefault(); // or the iPhone starts scrolling instead
       if (Math.max(Math.abs(down), across) < 8) return;
       if (down <= across || scrollY > 0) return stop();
       from.on = true; from.y = t.clientY; return;
     }
     if (e.cancelable) e.preventDefault();
-    place(Math.min(110, Math.max(0, down) * .55));
+    const far = Math.max(0, down); place(120 * (1 - Math.exp(-far / 170))); // gives less and less, like the iPhone's own
   };
   const stop = () => { removeEventListener('touchmove', move); from = null; };
   const end = async (e) => {
     if (!from) return;
     const go = e.type === 'touchend' && pulled >= ENOUGH; stop();
     if (!go) return pulled && place(0, true);
-    held = true; wheel.style.transform = ''; sign.classList.add('busy'); place(REST, true);
-    try { await Promise.all([refresh(), new Promise((done) => setTimeout(done, 500))]); }
-    finally { held = false; sign.classList.remove('busy'); place(0, true); }
+    held = true; sign.classList.add('busy'); place(REST, true);
+    await Promise.all([wait(700), Promise.race([refresh(), wait(1400)])]);
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))); // new numbers are drawn first, so the glide doesn't stutter
+    sign.style.opacity = 0; place(0, true);
+    await wait(320); // out of sight before it is put back
+    sign.classList.remove('busy'); held = false;
   };
   addEventListener('touchstart', (e) => {
     if (from) { stop(); if (pulled) place(0, true); }
