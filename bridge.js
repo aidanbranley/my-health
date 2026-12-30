@@ -55,6 +55,19 @@ await show(link, Model, folder);
 Script.complete();
 `;
 
+/* A new version of the app: look each time it is opened or comes back, and load it straight away. Tries each version once, so it can't loop. */
+const versionOf = (page) => (/<meta name="version" content="(\w+)">/.exec(page) || [])[1];
+const mine = versionOf(document.head.innerHTML);
+async function renew() {
+  if (document.hidden || !mine || document.activeElement?.tagName === 'INPUT') return;
+  try {
+    const r = await fetch(location.pathname, {cache: 'reload', signal: AbortSignal.timeout(8000)}), newest = r.ok && versionOf(await r.text());
+    if (!newest || newest === mine || sessionStorage.getItem('my-health-tried') === newest) return;
+    sessionStorage.setItem('my-health-tried', newest); location.reload();
+  } catch (e) { /* offline: stay on this one */ }
+}
+renew(); document.addEventListener('visibilitychange', renew);
+
 /* In Safari rather than on the home screen: say how to add it */
 const added = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
 if (!added && link && /iPhone|iPad/.test(navigator.userAgent)) document.addEventListener('DOMContentLoaded', () => {
