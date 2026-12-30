@@ -174,7 +174,7 @@ function today() {
   const rows = [], dec = (v) => String(one(v)), add = (pic, name, pts, fmt, unit, go, want, wait) => { if (!pts.length) { if (wait) rows.push(fact(pic, name, '–', '', {go, usual: wait})); return; }
     const cmp = against(pts, want); rows.push(fact(pic, name, fmt(cmp.last.y), unit, {cmp, go, usual: cmp.usual == null ? null : fmt(cmp.usual)})); };
   if (H) {
-    add('bolt', 'Recovery', H.recovery, int, '%', 'sleep', 1, 'Needs Fitbit Air'); add('moon', 'Sleep', H.sleep, hours, '', 'sleep', 1, 'Needs Fitbit Air');
+    add('bolt', 'Recovery', H.recovery, int, '%', 'sleep', 1, 'After about 8 nights'); add('moon', 'Sleep', H.sleep, hours, '', 'sleep', 1, 'Needs Fitbit Air');
     add('scale', 'Weight', H.weight, dec, 'lb', 'body', 0); add('drop', 'Body fat', H.fat, dec, '%', 'body', 0);
     add('up', 'Lean mass', H.lean, dec, 'lb', 'body', 0);
     add('heart', 'Resting heart rate', H.rhr, int, 'bpm', 'sleep', -1, 'Needs Fitbit Air'); add('pulse', 'Active heart rate', H.active, int, 'bpm', 'sleep', 0, 'No workouts yet');
@@ -291,7 +291,7 @@ function sleep() {
 /* Screens */
 const mark = () => {
   $('sync').classList.toggle('busy', state.busy);
-  $('stamp').textContent = state.stored ? 'Updated ' + new Date(state.stored).toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'}) : state.busy ? 'Loading' : 'Refresh';
+  $('stamp').textContent = window.phone && state.busy ? 'Updating' : state.stored ? 'Updated ' + new Date(state.stored).toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'}) : state.busy ? 'Loading' : 'Refresh';
 };
 const VIEWS = {today, sleep, strength, body: bodyView}, MOVED = {heart: 'sleep', activity: 'strength'}; // older names still used by the Mac menu
 /* The Mac widget's numbers, always for today */
@@ -319,7 +319,45 @@ function open(view) {
 const TAB = {today: 'ring', sleep: 'bolt', strength: 'up', body: 'scale'}; // icons for the bar along the bottom of a phone
 document.querySelectorAll('[data-go]').forEach((b) => { b.prepend(icon(TAB[b.dataset.go])); b.addEventListener('click', () => open(b.dataset.go)); });
 addEventListener('hashchange', () => { const v = MOVED[location.hash.slice(1)] || location.hash.slice(1); if (VIEWS[v] && v !== state.view) open(v); });
-$('sync').addEventListener('click', refresh);
+if (window.phone) pullDown(); else $('sync').addEventListener('click', refresh);
+/* On the iPhone, pulling down from the top updates, so the button is only the time of the last update. */
+function pullDown() {
+  const page = document.querySelector('main'), sign = h('div', {class: 'pull', 'aria-hidden': 'true'}), ENOUGH = 64, REST = 52;
+  const stamp = h('div', {class: 'sync', id: 'sync', role: 'status'}, $('stamp')), wheel = $('sync').querySelector('svg');
+  $('sync').replaceWith(stamp); sign.append(wheel); document.querySelector('.bar').append(sign);
+  let from = null, pulled = 0, held = false;
+  const place = (y, glide) => {
+    pulled = y; page.style.transition = sign.style.transition = glide ? '' : 'none';
+    page.style.transform = y ? `translateY(${y}px)` : ''; sign.style.opacity = Math.min(1, y / ENOUGH); sign.style.transform = `translateY(${y / 2}px)`;
+    if (!held) wheel.style.transform = `rotate(${y * 4}deg)`;
+    sign.classList.toggle('ready', y >= ENOUGH);
+  };
+  const move = (e) => {
+    const t = e.touches[0], down = t.clientY - from.y, across = Math.abs(t.clientX - from.x);
+    if (!from.on) {
+      if (Math.max(Math.abs(down), across) < 8) return;
+      if (down <= across || scrollY > 0) return stop();
+      from.on = true; from.y = t.clientY; return;
+    }
+    if (e.cancelable) e.preventDefault();
+    place(Math.min(110, Math.max(0, down) * .55));
+  };
+  const stop = () => { removeEventListener('touchmove', move); from = null; };
+  const end = async (e) => {
+    if (!from) return;
+    const go = e.type === 'touchend' && pulled >= ENOUGH; stop();
+    if (!go) return pulled && place(0, true);
+    held = true; wheel.style.transform = ''; sign.classList.add('busy'); place(REST, true);
+    try { await Promise.all([refresh(), new Promise((done) => setTimeout(done, 500))]); }
+    finally { held = false; sign.classList.remove('busy'); place(0, true); }
+  };
+  addEventListener('touchstart', (e) => {
+    if (from) { stop(); if (pulled) place(0, true); }
+    if (held || !state.signedIn || scrollY > 0 || e.touches.length !== 1 || e.target.closest('.tabs')) return;
+    from = {x: e.touches[0].clientX, y: e.touches[0].clientY, on: false}; addEventListener('touchmove', move, {passive: false});
+  }, {passive: true});
+  addEventListener('touchend', end); addEventListener('touchcancel', end);
+}
 
 /* Data. The Mac side (Sources/), or phone/bridge.js on the iPhone, downloads and saves; this side asks it and draws. */
 const mac = (action, more) => window.phone ? window.phone({action, ...more}) : window.webkit.messageHandlers.mac.postMessage({action, ...more});
@@ -347,8 +385,10 @@ function go(n) { if (!state.raw) return; const day = n ? shift(state.day, n) : s
 $('earlier').addEventListener('click', () => go(-1)); $('later').addEventListener('click', () => go(1)); $('date').addEventListener('click', () => go(0));
 addEventListener('keydown', (e) => { if (e.target.tagName === 'INPUT' || e.metaKey || e.ctrlKey || e.altKey) return; if (e.key === 'ArrowLeft') go(-1); if (e.key === 'ArrowRight') go(1); });
 addEventListener('scroll', () => document.body.classList.toggle('stuck', scrollY > 8), {passive: true});
-async function refresh() {
-  if (state.busy || !state.signedIn) return;
+let running = null;
+function refresh() { return running || (running = update().finally(() => { running = null; })); } // a second ask joins the one under way
+async function update() {
+  if (!state.signedIn) return;
   state.busy = true; mark();
   const before = shown, fault = state.fault;
   try { use(await mac('refresh')); state.fault = null; last = Date.now(); }
