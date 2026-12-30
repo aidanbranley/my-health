@@ -36,8 +36,7 @@ h1, h2, p { margin: 0; }
 .sync .loop { display: block; width: 15px; height: 15px; opacity: 0; transition: opacity .2s; will-change: transform; }
 .sync .loop svg { display: block; width: 100%; height: 100%; transform: rotate(-90deg); }
 .loop circle { fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-dasharray: 100; stroke-dashoffset: 22; }
-.sync.ready, .sync.spin { color: var(--ink); } .sync.busy .loop, .sync.spin .loop { opacity: 1; animation: turn .8s linear infinite; } @keyframes turn { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .sync.busy .loop, .sync.spin .loop { animation: fade 1.2s ease-in-out infinite alternate; } @keyframes fade { to { opacity: .35; } } }
+.sync.ready, .sync.spin { color: var(--ink); } .sync.busy .loop, .sync.spin .loop { opacity: 1; animation: turn .8s linear infinite; } @keyframes turn { from { transform: rotate(0deg); } to { transform: rotate(360deg); } } /* also with Reduce Motion on, like the iPhone's own: a still ring looks stuck */
 .sync svg { width: 17px; height: 17px; } .sync:hover { color: var(--ink); }
 @media (prefers-reduced-motion: no-preference) { button.busy svg { animation: turn 1s linear infinite; } .arc { transition: stroke-dashoffset .8s cubic-bezier(.2,.8,.2,1); } }
 
