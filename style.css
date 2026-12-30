@@ -9,7 +9,7 @@
 :root { color-scheme: dark; --top: #2a363f; --bg: #0e1316; --card: #1c2429; --raise: #2b353c; --line: #ffffff17; --ink: #fff; --soft: #a3b0b8;
   --blue: #3f97ee; --green: #62df45; --mint: #3fdc93; --amber: #ffb236; --red: #ff5148; --slate: #86abc5; --off: #ffffff1c; }
 * { box-sizing: border-box; min-width: 0; }
-html { background: var(--bg); overscroll-behavior: none; } /* no bounce: it showed bare black above the page */
+html { background: var(--bg); overscroll-behavior: none; touch-action: pan-x pan-y; } /* no bounce: it showed bare black above the page */
 body { margin: 0; min-height: 100vh; background: linear-gradient(var(--top), #171e23 340px, var(--bg) 760px) no-repeat, var(--bg); color: var(--ink); font: 16px/1.45 Barlow, system-ui, sans-serif; overflow-x: clip; -webkit-font-smoothing: antialiased; cursor: default; user-select: none; }
 [hidden] { display: none !important; }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; text-align: left; }
@@ -27,7 +27,9 @@ h1, h2, p { margin: 0; }
 .tabs { display: flex; gap: 26px; align-self: stretch; }
 .tabs button { padding: 12px 0 13px; color: var(--soft); font-size: 13px; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; border-bottom: 2px solid transparent; }
 .tabs button:hover { color: var(--ink); } .tabs button[aria-current="page"] { color: var(--ink); border-color: var(--ink); }
-.days { display: flex; align-items: center; background: #ffffff12; border-radius: 10px; }
+/* A small icon until it is wanted; then, or on an earlier day, the day with its arrows */
+.days { display: flex; align-items: center; border-radius: 10px; } .days.open { background: #ffffff12; } .days:not(.open) > :not(#pick), .days.open #pick { display: none; }
+.days #pick { color: var(--soft); } .days #pick:hover { color: var(--ink); } .days #pick svg { width: 19px; height: 19px; }
 .days button { min-height: 36px; padding: 0 12px; } .days svg { width: 16px; height: 16px; display: block; } .days button:disabled { opacity: .3; }
 .days #date { min-width: 128px; text-align: center; }
 .sync { justify-self: end; display: flex; align-items: center; gap: 9px; font-size: 14px; color: var(--soft); min-height: 36px; }
@@ -122,11 +124,11 @@ button.tell:hover { background: #0d1215; }
 .tabs svg { display: none; }
 /* Phone: the sections move to a bar along the bottom, as in an app */
 @media (max-width: 600px) {
-  .bar { padding: calc(14px + env(safe-area-inset-top)) 16px 10px; } main { padding: 14px 16px calc(96px + env(safe-area-inset-bottom)); }
+  .bar { padding: calc(6px + env(safe-area-inset-top)) 16px 4px; } main { padding: 14px 16px calc(96px + env(safe-area-inset-bottom)); }
   .tabs { position: fixed; z-index: 6; inset: auto 0 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; padding: 8px 6px calc(8px + env(safe-area-inset-bottom)); background: #12181c; box-shadow: 0 -1px 0 var(--line); overflow: visible; }
   .tabs[hidden] { display: none; }
   .tabs button { display: grid; justify-items: center; align-content: center; gap: 4px; min-height: 46px; padding: 0; border: 0; font-size: 10.5px; font-weight: 600; letter-spacing: 0; text-transform: none; } .tabs svg { display: block; width: 23px; height: 23px; }
-  .days #date { min-width: 104px; } .days button { min-height: 40px; } .sync { min-height: 40px; }
+  .days #date { min-width: 84px; padding: 0; font-size: 12px; } .days #pick { padding: 0 14px 0 2px; } .days button, .sync { min-height: 36px; }
   .rings { gap: 14px; justify-content: space-between; padding: 6px 0 8px; } .ring .dial { width: 27vw; } .ring .num { font-size: 8.200vw; } .ring .cap .more { margin-left: 3px; }
   .hero .dial { width: 62vw; } .hero .ring .num { font-size: 18vw; } .ring .num.wait { font-size: 12.5px; padding: 0 12px; } .hero .ring .num.wait { font-size: 20px; } .card { padding: 16px 14px; } .stats { gap: 8px; } .stat .num { font-size: 22px; }
   .legend { grid-template-columns: minmax(0, 1fr) minmax(0, .5fr) minmax(0, .5fr) 48px; } .move { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 48px; gap: 10px; min-height: 46px; } .title .cap, .title h2 { font-size: 12px; }

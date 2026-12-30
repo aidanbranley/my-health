@@ -55,6 +55,9 @@ await show(link, Model, folder);
 Script.complete();
 `;
 
+/* No pinch zoom. iPhones can ignore the page's own setting for it. */
+document.addEventListener('gesturestart', (e) => e.preventDefault());
+
 /* A new version of the app: look each time it is opened or comes back, and load it straight away. Tries each version once, so it can't loop. */
 const versionOf = (page) => (/<meta name="version" content="(\w+)">/.exec(page) || [])[1];
 const mine = versionOf(document.head.innerHTML);

@@ -2,7 +2,7 @@
 const $ = (id) => document.getElementById(id);
 const {at, shift, mean, one, dayOf} = Model;
 const STILL = location.search === '?still'; // a picture is being taken (Sources/Preview.swift): no animation, no download
-const state = {view: 'today', day: Model.dayOf(new Date()), raw: null, days: 90, by: 'muscles', muscle: null, lift: null, health: null, gym: null, fault: null, busy: false, stored: null, signedIn: true};
+const state = {view: 'today', day: Model.dayOf(new Date()), raw: null, days: 90, by: 'muscles', muscle: null, lift: null, health: null, gym: null, fault: null, busy: false, stored: null, signedIn: true, picking: false};
 
 /* Small builders. Text always goes in as text, never as markup. */
 const h = (tag, props, ...kids) => {
@@ -301,9 +301,11 @@ function forWidget() {
   const summary = Model.summary(H, G, state.day);
   mac('widget', {summary: JSON.stringify(summary)}).catch(() => {});
 }
+/* The day and its arrows show when asked for, and always on an earlier day */
+const picker = (on = state.picking) => { state.picking = on; $('days').classList.toggle('open', on || state.day !== dayOf(new Date())); };
 function render() {
   drawn.forEach((_, el) => watch.unobserve(el)); drawn.clear();
-  $('date').textContent = nice(state.day); $('later').disabled = state.day >= dayOf(new Date()); $('earlier').disabled = !state.raw || state.day <= state.raw.first;
+  $('date').textContent = nice(state.day); picker(); $('later').disabled = state.day >= dayOf(new Date()); $('earlier').disabled = !state.raw || state.day <= state.raw.first;
   Object.keys(VIEWS).forEach((v) => { $('view-' + v).hidden = v !== state.view; });
   document.querySelectorAll('[data-go]').forEach((b) => { if (b.dataset.go === state.view) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   mark();
@@ -315,7 +317,7 @@ function render() {
 }
 function open(view) {
   if (view === 'volume') { open('strength'); $('volume')?.scrollIntoView(); return; }
-  view = MOVED[view] || view; state.view = VIEWS[view] ? view : 'today'; if (!window.phone && location.hash !== '#' + state.view) { try { history.replaceState(null, '', '#' + state.view); } catch (e) { location.hash = state.view; } } render(); scrollTo(0, 0); }
+  view = MOVED[view] || view; state.view = VIEWS[view] ? view : 'today'; state.picking = false; if (!window.phone && location.hash !== '#' + state.view) { try { history.replaceState(null, '', '#' + state.view); } catch (e) { location.hash = state.view; } } render(); scrollTo(0, 0); }
 const TAB = {today: 'ring', sleep: 'bolt', strength: 'up', body: 'scale'}; // icons for the bar along the bottom of a phone
 document.querySelectorAll('[data-go]').forEach((b) => { b.prepend(icon(TAB[b.dataset.go])); b.addEventListener('click', () => open(b.dataset.go)); });
 addEventListener('hashchange', () => { const v = MOVED[location.hash.slice(1)] || location.hash.slice(1); if (VIEWS[v] && v !== state.view) open(v); });
@@ -382,7 +384,7 @@ function asOf() {
   state.gym = list.length ? Model.lifting(list, day) : null;
 }
 function go(n) { if (!state.raw) return; const day = n ? shift(state.day, n) : state.raw.today; if (day > state.raw.today || day < state.raw.first) return; state.day = day; asOf(); render(); }
-$('earlier').addEventListener('click', () => go(-1)); $('later').addEventListener('click', () => go(1)); $('date').addEventListener('click', () => go(0));
+$('earlier').addEventListener('click', () => go(-1)); $('later').addEventListener('click', () => go(1)); $('pick').addEventListener('click', () => picker(true)); $('date').addEventListener('click', () => { picker(false); if (state.day !== dayOf(new Date())) go(0); });
 addEventListener('keydown', (e) => { if (e.target.tagName === 'INPUT' || e.metaKey || e.ctrlKey || e.altKey) return; if (e.key === 'ArrowLeft') go(-1); if (e.key === 'ArrowRight') go(1); });
 addEventListener('scroll', () => document.body.classList.toggle('stuck', scrollY > 8), {passive: true});
 let running = null;
