@@ -128,6 +128,8 @@ function against(pts, want = 0) {
   return {last, usual, way: flat ? 0 : Math.sign(diff), tone: flat || !want ? '' : Math.sign(diff) === want ? 'good' : 'bad'};
 }
 const tri = (a) => h('span', {class: 'tri ' + (a ? a.tone : ''), 'aria-label': !a || a.usual == null ? null : a.way > 0 ? 'above usual' : a.way < 0 ? 'below usual' : 'about usual'}, !a || a.usual == null ? '' : a.way > 0 ? '▲' : a.way < 0 ? '▼' : '●');
+/* What the small numbers are an average of. Until there are 30 days of Fitbit nights, it says so. */
+const versus = (H) => { const first = H && [H.hrv, H.sleep, H.rhr].filter((p) => p.length).map((p) => p[0].day).sort()[0]; return first && first <= shift(state.day, -30) ? 'vs. 30-day average' : 'vs. average so far'; };
 const fact = (pic, name, value, unit, {cmp, usual, go, sub} = {}) => h(go ? 'button' : 'div', {type: go && 'button', class: 'fact', onclick: go && (() => open(go))}, icon(pic), h('span', {class: 'cap'}, name, sub ? h('span', {class: 'sub'}, sub) : null),
   h('span', {class: 'num'}, value, unit ? h('small', null, unit === '%' ? '%' : ' ' + unit) : null, usual ? h('em', null, usual) : null), cmp ? tri(cmp) : null);
 const part = (title, note, ...kids) => h('div', {class: 'part'}, h('div', {class: 'title'}, h('h2', null, title), note ? h('span', {class: 'cap'}, note) : null), kids.flat());
@@ -187,7 +189,7 @@ function today() {
   if (H && H.weight.length) graph('Weight', 'scale', 'body', chart(H.weight.slice(-10).map((p) => ({...p, lines: [dec(p.y) + ' lb', nice(p.day)]})), {color: 'var(--slate)', fmt: dec, label: 'Your latest weigh-ins', short: true}), H.weight.length > 10 ? 'Your last 10 weigh-ins.' : null);
   const muscles = G ? part('Strength by muscle', SPAN, h('div', {class: 'moves plain'}, legend(), G.muscles.map((m) => swing(m, null, () => openMuscle(m.name))))) : tell('Connect your lifts', 'In your Sheet: My Health, then Connect Hevy');
   const heart = heartDay(H, G), done = sessions(H, G).filter((w) => w.day === state.day).map((w) => did(w, () => { state.workout = w.key; open('workout'); }));
-  el.replaceChildren(h('div', {class: 'rings'}, rings), ...[heart, done.length ? part(state.day === dayOf(new Date()) ? 'Today’s workout' : 'Workout', null, done) : null].filter(Boolean), h('div', {class: 'two'}, muscles, part('My dashboard', 'vs. 30-day average', rows)), h('div', {class: 'two'}, graphs), ...[getWidget()].filter(Boolean));
+  el.replaceChildren(h('div', {class: 'rings'}, rings), ...[heart, done.length ? part(state.day === dayOf(new Date()) ? 'Today’s workout' : 'Workout', null, done) : null].filter(Boolean), h('div', {class: 'two'}, muscles, part('My dashboard', versus(H), rows)), h('div', {class: 'two'}, graphs), ...[getWidget()].filter(Boolean));
 }
 
 /* On the iPhone: how to get the widget, which runs in the free Scriptable app */
@@ -285,7 +287,7 @@ function sleep() {
   const last = H.sleep.length ? H.sleep[H.sleep.length - 1] : null, n = last && H.nights.find((x) => x.day === last.day), tenth = (v) => v.toFixed(1);
   const row = (pic, name, pts, fmt, unit, want) => { const c = against(pts, want); return c && fact(pic, name, fmt(c.last.y), unit, {cmp: c, usual: c.usual == null ? '–' : fmt(c.usual), sub: c.last.day !== state.day ? nice(c.last.day) : null}); };
   const when = last && (last.day === state.day ? 'Last night' : nice(last.day));
-  const vitals = part('Vitals', 'vs. 30-day average',
+  const vitals = part('Vitals', versus(H),
     row('pulse', 'Heart rate variability', H.hrv, int, 'ms', 1), row('heart', 'Resting heart rate', H.rhr, int, 'bpm', -1), row('wind', 'Breathing rate', H.breath, tenth, '/min', 0), row('drop', 'Blood oxygen', H.oxygen, int, '%', 0), row('temp', 'Skin temperature', H.skin, tenth, '°F', 0));
   el.replaceChildren(...[
     h('div', {class: 'hero'}, last ? RINGS.sleep(H) : ring({name: 'Sleep', value: null}), n ? part(when, `${spell(n.minutes)} in bed`, stageChart(n)) : part(when || 'Sleep', null, h('p', {class: 'none'}, 'No sleep stages for this night.'))),
