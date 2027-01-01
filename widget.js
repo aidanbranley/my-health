@@ -122,10 +122,9 @@ module.exports = async (link, Model, folder) => {
   const kind = String((typeof args === 'object' && args.widgetParameter) || '').trim().toLowerCase();
   function weigh(w, q, family, screen) {
     const ground = new LinearGradient(); ground.colors = [hex('2a363f'), hex('141a1e')]; ground.locations = [0, 1]; w.backgroundGradient = ground; w.setPadding(14, 14, 14, 14);
-    const small = family === 'small', all = Math.floor(Math.min(screen, 440) * (small ? .385 : .855)) - 28, date = Model.at(q.at.slice(0, 10)).toLocaleDateString('en-US', {weekday: 'short', month: 'short', day: 'numeric'});
+    const small = family === 'small', all = Math.floor(Math.min(screen, 440) * (small ? .385 : .855)) - 28, date = Model.at(q.at.slice(0, 10)).toLocaleDateString('en-US', {month: 'short', day: 'numeric'});
     const line = (box, wide, high) => { const r = box.addStack(); r.size = new Size(wide, high); r.centerAlignContent(); return r; };
     const signed1 = (v) => { const n = Math.round(v * 10) / 10; return (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(n).toFixed(1); };
-    const from = (side) => side.since && side.since > Model.shift(q.at.slice(0, 10), -12) ? 'since ' + Model.at(side.since).toLocaleDateString('en-US', {month: 'short', day: 'numeric'}) : 'in 2 weeks';
     const trend = (box, side, wide, high, color) => {
       const d = canvas(wide, high), pts = side.points, ys = pts.map((p) => p.y), lo = Math.min(...ys), hi = Math.max(...ys), when = (p) => { const [h, m] = (p.day.slice(11) || '12:00').split(':').map(Number); return Model.at(p.day.slice(0, 10)).getTime() + (h * 60 + m) * 6e4; };
       if (pts.length > 1) { const a = when(pts[0]), b = when(pts[pts.length - 1]), spot = (p) => new Point(4 + (when(p) - a) / (b - a || 1) * (wide - 8), 4 + (hi > lo ? (hi - p.y) / (hi - lo) : .5) * (high - 8)), path = new Path();
@@ -134,18 +133,18 @@ module.exports = async (link, Model, folder) => {
       show(box, d, wide, high);
     };
     const number = (box, side, unit, wide, size) => { const r = line(box, wide, Math.ceil(size * 1.37)); say(r, side.now == null ? '–' : Model.one(side.now).toFixed(1), narrow(size), side.now == null ? soft : white); if (side.now != null) { r.addSpacer(3); say(r, unit, Font.semiboldSystemFont(size * .42), soft); } r.addSpacer(); return r; };
-    const change = (box, side, unit, wide) => { const r = line(box, wide, 14); if (side.move != null) { say(r, signed1(side.move) + unit, Font.boldSystemFont(11.5), white); r.addSpacer(4); say(r, from(side), Font.mediumSystemFont(10), soft); } else say(r, 'No trend yet', Font.mediumSystemFont(10), soft); r.addSpacer(); };
-    const slate = hex('86abc5'), cap = (r, text) => say(r, text, Font.boldSystemFont(10), soft);
+    const change = (box, side, unit, wide) => { const r = line(box, wide, 14); if (side.move != null) { say(r, signed1(side.move) + unit, Font.boldSystemFont(11.5), white); } else say(r, 'No trend yet', Font.mediumSystemFont(10), soft); r.addSpacer(); };
+    const slate = hex('86abc5');
     w.addSpacer();
     if (small) {
-      const head = line(w, all, 12); cap(head, date.toUpperCase()); head.addSpacer();
+      const head = line(w, all, 12); say(head, date, Font.semiboldSystemFont(11), soft); head.addSpacer();
       number(w, q.weight, 'lb', all, 32); change(w, q.weight, '%', all); w.addSpacer(5); trend(w, q.weight, all, 26, slate); w.addSpacer(6);
       const fat = line(w, all, 15); say(fat, 'Body fat', Font.mediumSystemFont(11), soft); fat.addSpacer(); say(fat, q.fat.now == null ? '–' : Model.one(q.fat.now).toFixed(1) + '%', Font.boldSystemFont(12), white); if (q.fat.move != null) { fat.addSpacer(4); say(fat, signed1(q.fat.move), Font.semiboldSystemFont(10), soft); }
     } else {
-      const wide = Math.floor((all - 24) / 2), row = w.addStack(), part = (name, side, unit, sign, color, note) => {
-        const box = row.addStack(); box.layoutVertically(); const head = line(box, wide, 12); cap(head, name); head.addSpacer(); if (note) say(head, note, Font.mediumSystemFont(10), soft);
+      const wide = Math.floor((all - 24) / 2), row = w.addStack(), part = (name, side, unit, sign, color) => {
+        const box = row.addStack(); box.layoutVertically(); const head = line(box, wide, 12); say(head, name, Font.semiboldSystemFont(11), soft); head.addSpacer();
         number(box, side, unit, wide, 30); change(box, side, sign, wide); box.addSpacer(8); trend(box, side, wide, family === 'large' ? 120 : screen < 390 ? 36 : 42, color); };
-      part('WEIGHT', q.weight, 'lb', '%', slate); row.addSpacer(24); part('BODY FAT', q.fat, '%', '', hex('a67de6'), date);
+      part(date, q.weight, 'lb', '%', slate); row.addSpacer(24); part('Body fat', q.fat, '%', '', hex('a67de6'));
     }
     w.addSpacer(); return w;
   }
