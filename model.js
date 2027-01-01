@@ -52,13 +52,11 @@ const Model = (() => {
   function night(r) {
     const d = detail(r); if (!d || !d.stages || !d.stages.some(([k]) => k === 'L')) return null; // without light sleep there were no real stages
     const total = {A: 0, R: 0, L: 0, D: 0}; d.stages.forEach(([k, , n]) => { total[k] += n; });
-    const asleep = total.R + total.L + total.D, fell = d.stages.find(([k]) => k !== 'A')[1], restless = d.restless || [];
-    return {day: r.When, start: d.start, minutes: d.minutes, stages: d.stages, restless, total, asleep, fell, rest: restless.reduce((n, [, m]) => n + m, 0), share: asleep / d.minutes,
-      wakes: d.stages.filter(([k, from, n]) => k === 'A' && n >= 5 && from > fell && from + n < d.minutes).length};
+    const asleep = total.R + total.L + total.D, fell = d.stages.findIndex(([k]) => k !== 'A'), woke = d.stages.reduce((m, [k], i) => k === 'A' ? m : i, 0), restless = d.restless || [];
+    return {day: r.When, start: d.start, minutes: d.minutes, stages: d.stages, restless, total, asleep, rest: restless.reduce((n, [, m]) => n + m, 0), share: asleep / d.minutes,
+      wakes: d.stages.filter(([k], i) => k === 'A' && i > fell && i < woke).length};
   }
   const beats = (d) => d && d.bpm ? d.bpm.filter((n) => n != null) : [];
-  /* Minutes in each of the four zones, from where each one starts */
-  const inZones = (d, zones) => { const out = [0, 0, 0, 0]; beats(d).forEach((n) => { let i = 3; while (i && n < zones[i]) i--; out[i] += d.every; }); return out.map(Math.round); };
 
   /* Steps, weigh-ins, runs, sleep and recovery */
   function health(rows, today) {
@@ -70,7 +68,7 @@ const Model = (() => {
     const sleep = pick('Sleep (hours)'), rhr = pick('Resting heart rate'), hrv = pick('Heart rate variability (ms)');
     return {
       nights: rows.filter((r) => r.Kind === 'night').map(night).filter(Boolean).sort((a, b) => a.day.localeCompare(b.day)),
-      hearts: rows.filter((r) => r.Kind === 'heart').map((r) => ({day: r.When, ...detail(r)})).filter((d) => beats(d).length >= 12 && d.zones && d.zones.every((z) => z != null)).sort((a, b) => a.day.localeCompare(b.day)),
+      hearts: rows.filter((r) => r.Kind === 'heart').map((r) => ({day: r.When, ...detail(r)})).filter((d) => beats(d).length >= 12).map((d) => ({...d, zones: d.zones && d.zones.every((z) => z != null) ? d.zones : null})).sort((a, b) => a.day.localeCompare(b.day)),
       charts: rows.filter((r) => r.Kind === 'workout' && r.Detail).map((r) => ({when: r.When, ...detail(r)})).filter((d) => beats(d).length),
       breath: pick('Breathing rate'), oxygen: pick('Blood oxygen (%)'), skin: pick('Skin temperature (C)').map((p) => ({day: p.day, y: p.y * 9 / 5 + 32})),
       steps, stepsToday: (steps.find((s) => s.day === today) || {y: 0}).y, stepsUsual: mean(before.slice(-28).map((s) => s.y)),
@@ -197,13 +195,15 @@ const Model = (() => {
 
   /* The few numbers the widgets show, on the Mac and on the iPhone */
   function summary(H, G, today) {
-    const last = (pts) => pts && pts.length ? pts[pts.length - 1] : null, y = (pts) => last(pts) ? last(pts).y : null, fresh = (pts) => last(pts) && last(pts).day >= shift(today, -1) ? last(pts).y : null;
+    const last = (pts) => pts && pts.length ? pts[pts.length - 1] : null, y = (pts) => last(pts) ? last(pts).y : null, fresh = (pts) => last(pts) && last(pts).day === today ? last(pts).y : null, // never an earlier day's as if it were today's
+      from = (pts) => last(pts) && last(pts).day.slice(0, 10) !== today ? last(pts).day.slice(0, 10) : null;
     const slept = H ? fresh(H.sleep) : null, minutes = slept == null ? 0 : Math.round(slept * 60);
     return {recovery: H ? fresh(H.recovery) : null, sleep: slept == null ? null : Math.floor(minutes / 60) + ':' + String(minutes % 60).padStart(2, '0'),
       strength: G && G.move != null ? G.move * 100 : null, up: G ? G.up : 0, flat: G ? G.flat : 0, down: G ? G.down : 0, sets: G ? G.sets7 : null, usual: G ? G.setsUsual : null,
-      muscles: G ? G.muscles.filter((m) => m.move != null).map((m) => ({name: m.name, move: m.move * 100, trend: m.trend})) : [], weight: H ? y(H.weight) : null, fat: H ? y(H.fat) : null, resting: H ? y(H.rhr) : null};
+      muscles: G ? G.muscles.filter((m) => m.move != null).map((m) => ({name: m.name, move: m.move * 100, trend: m.trend})) : [], weight: H ? y(H.weight) : null, fat: H ? y(H.fat) : null, resting: H ? y(H.rhr) : null,
+      day: today, weighed: H ? from(H.weight) : null, fatDay: H ? from(H.fat) : null, rested: H ? from(H.rhr) : null}; // the day of a reading that isn't today's
   }
 
-  return {inZones, beats, table, workouts, health, summary, lifting, dayOf, at, shift, mean, one, monday, musclesOf, sharesOf, recovery, DAY};
+  return {beats, table, workouts, health, summary, lifting, dayOf, at, shift, mean, one, monday, musclesOf, sharesOf, recovery, DAY};
 })();
 if (typeof module !== 'undefined') module.exports = Model;

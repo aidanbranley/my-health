@@ -23,7 +23,7 @@ module.exports = async (link, Model, folder) => {
       const summary = Model.summary(health, gym, today);
       fm.writeString(saved, JSON.stringify({at: Date.now(), day: today, summary}));
       return summary;
-    } catch (e) { return old && old.summary; } // offline: the last numbers stay
+    } catch (e) { return old && old.day === today ? old.summary : null; } // offline: today's last numbers stay, an earlier day's don't
   }
 
   /* A circle like the app's: parts from 0 to 1 long, one after the other, and a white mark at the usual amount */
@@ -91,7 +91,7 @@ module.exports = async (link, Model, folder) => {
       return w;
     }
     if (family === 'accessoryRectangular') {
-      [s.recovery == null ? null : ['Recovery', Math.round(s.recovery) + '%'], s.sleep && ['Sleep', s.sleep], ['Strength', strength], ['Weekly sets', s.sets == null ? '–' : String(s.sets)], s.weight && ['Weight', Model.one(s.weight) + ' lb']].filter(Boolean).slice(0, 3).forEach(([name, value]) => {
+      [s.recovery == null ? null : ['Recovery', Math.round(s.recovery) + '%'], s.sleep && ['Sleep', s.sleep], ['Strength', strength], ['Weekly sets', s.sets == null ? '–' : String(s.sets)], s.weight && !s.weighed && ['Weight', Model.one(s.weight) + ' lb']].filter(Boolean).slice(0, 3).forEach(([name, value]) => {
         const row = w.addStack(), a = row.addText(name); a.font = Font.mediumSystemFont(13); row.addSpacer(); const b = row.addText(value); b.font = Font.boldSystemFont(13); });
       return w;
     }
@@ -103,7 +103,8 @@ module.exports = async (link, Model, folder) => {
     w.addSpacer(12);
     s.muscles.slice(0, screen < 390 ? 7 : 9).forEach((m) => muscle(w, m, wide));
     w.addSpacer();
-    const row = w.addStack(); figure(row, 'Weight', s.weight && Model.one(s.weight), 'lb'); row.addSpacer(); figure(row, 'Body fat', s.fat && Model.one(s.fat), '%'); row.addSpacer(); figure(row, 'Resting', s.resting && Math.round(s.resting), 'bpm');
+    const row = w.addStack(), from = (name, day) => day ? name + ', ' + Model.at(day).toLocaleDateString('en-US', {month: 'short', day: 'numeric'}) : name; // the date, if it isn't today's
+    figure(row, from('Weight', s.weighed), s.weight && Model.one(s.weight), 'lb'); row.addSpacer(); figure(row, from('Body fat', s.fatDay), s.fat && Model.one(s.fat), '%'); row.addSpacer(); figure(row, from('Resting', s.rested), s.resting && Math.round(s.resting), 'bpm');
     return w;
   }
 

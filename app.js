@@ -141,11 +141,11 @@ const empty = (which) => h('div', {class: 'card'}, h('p', {class: 'none'}, which
 /* The rings, shared by Overview and each detail screen. The training and steps rings run to 1.5 times the usual amount. */
 const RINGS = {
   recovery: (H, go) => { const p = H.recovery[H.recovery.length - 1]; return ring({name: 'Recovery', value: String(p.y), unit: '%', part: p.y / 100, color: tone(p.y / 100), go}); },
-  sleep: (H, go) => { const n = H.sleep[H.sleep.length - 1]; return ring({name: 'Sleep', value: hours(n.y).replace('h ', ':').replace('m', ''), part: n.y / 8, color: 'var(--slate)', go}); },
+  sleep: (H, go) => { const n = H.sleep[H.sleep.length - 1]; return ring({name: go ? 'Sleep' : 'Sleep of 8h', value: hours(n.y).replace('h ', ':').replace('m', ''), part: n.y / 8, color: 'var(--slate)', go}); },
   strength: (G, go) => ring({name: 'Strength', value: G.move == null ? null : sign(G.move * 100), unit: '%', slices: [[G.up, COLOR.up], [G.flat, COLOR.flat], [G.down, COLOR.down]], go}),
   training: (G, go) => ring({name: 'Weekly sets', value: String(G.sets7), part: G.setsUsual ? G.sets7 / G.setsUsual / 1.5 : 0, mark: G.setsUsual ? 1 / 1.5 : null, color: 'var(--blue)', go}),
 };
-const fresh = (pts) => pts.length > 0 && pts[pts.length - 1].day >= shift(state.day, -1);
+const fresh = (pts) => pts.length > 0 && pts[pts.length - 1].day === state.day; // an earlier day never stands in for this one
 /* What to say about it, in one place */
 function loadWords(G) {
   if (!G.setsUsual) return ['Finding your usual', `${G.sets7} sets in 7 days`];
@@ -170,10 +170,10 @@ function today() {
   const H = state.health, G = state.gym, el = $('view-today');
   if (!H && !G) return el.replaceChildren(empty('health'));
   /* Always three. Recovery keeps its place from day one, and Training steps aside once there is sleep to show. */
-  const rings = [H && fresh(H.recovery) ? RINGS.recovery(H, 'sleep') : ring({name: 'Recovery', value: null, go: 'sleep'}), H && fresh(H.sleep) && RINGS.sleep(H, 'sleep'), G && RINGS.strength(G, 'strength')].filter(Boolean);
+  const rings = [H && fresh(H.recovery) ? RINGS.recovery(H, 'sleep') : ring({name: 'Recovery', value: null, go: 'sleep'}), H && H.sleep.length > 0 && (fresh(H.sleep) ? RINGS.sleep(H, 'sleep') : ring({name: 'Sleep', value: null, go: 'sleep'})), G && RINGS.strength(G, 'strength')].filter(Boolean);
   if (G && rings.length < 3) rings.push(RINGS.training(G, 'volume'));
   const rows = [], dec = (v) => String(one(v)), add = (pic, name, pts, fmt, unit, go, want, wait) => { if (!pts.length) { if (wait) rows.push(fact(pic, name, '–', '', {go, usual: wait})); return; }
-    const cmp = against(pts, want); rows.push(fact(pic, name, fmt(cmp.last.y), unit, {cmp, go, usual: cmp.usual == null ? null : fmt(cmp.usual)})); };
+    const cmp = against(pts, want); rows.push(fact(pic, name, fmt(cmp.last.y), unit, {cmp, go, sub: cmp.last.day.slice(0, 10) !== state.day ? nice(cmp.last.day) : null, usual: cmp.usual == null ? null : fmt(cmp.usual)})); };
   if (H) {
     add('bolt', 'Recovery', H.recovery, int, '%', 'sleep', 1, 'After about 8 nights'); add('moon', 'Sleep', H.sleep, hours, '', 'sleep', 1, 'Needs Fitbit Air');
     add('scale', 'Weight', H.weight, dec, 'lb', 'body', 0); add('drop', 'Body fat', H.fat, dec, '%', 'body', 0);
@@ -188,7 +188,7 @@ function today() {
   if (H && H.weight.length) graph('Weight', 'scale', 'body', chart(H.weight.slice(-10).map((p) => ({...p, lines: [dec(p.y) + ' lb', nice(p.day)]})), {color: 'var(--slate)', fmt: dec, label: 'Your latest weigh-ins', short: true}), H.weight.length > 10 ? 'Your last 10 weigh-ins.' : null);
   const muscles = G ? part('Strength by muscle', SPAN, h('div', {class: 'moves plain'}, legend(), G.muscles.map((m) => swing(m, null, () => openMuscle(m.name))))) : tell('Connect your lifts', 'In your Sheet: My Health, then Connect Hevy');
   const heart = heartDay(H, G), done = sessions(H, G).filter((w) => w.day === state.day).map((w) => did(w, () => { state.workout = w.key; open('workout'); }));
-  el.replaceChildren(h('div', {class: 'rings'}, rings), ...[heart, done.length ? part(state.day === dayOf(new Date()) ? 'Today’s workout' : 'Workout', null, done) : null].filter(Boolean), h('div', {class: 'two'}, muscles, part('My dashboard', 'vs. previous 30 days', rows)), h('div', {class: 'two'}, graphs), ...[getWidget()].filter(Boolean));
+  el.replaceChildren(h('div', {class: 'rings'}, rings), ...[heart, done.length ? part(state.day === dayOf(new Date()) ? 'Today’s workout' : 'Workout', null, done) : null].filter(Boolean), h('div', {class: 'two'}, muscles, part('My dashboard', 'vs. 30-day average', rows)), h('div', {class: 'two'}, graphs), ...[getWidget()].filter(Boolean));
 }
 
 /* On the iPhone: how to get the widget, which runs in the free Scriptable app */
@@ -284,13 +284,13 @@ function sleep() {
   if (!H.sleep.length && !H.hrv.length) return el.replaceChildren(h('div', {class: 'hero'}, ring({name: 'Sleep', value: null}), part('Waiting for your Fitbit Air', null,
     fact('moon', 'Sleep', '', '', {sub: 'After your first night with it on'}), fact('pulse', 'Heart rate variability', '', '', {sub: 'After your first night with it on'}), fact('bolt', 'Recovery', '', '', {sub: 'After about 8 nights, so it knows your usual'}))), resting);
   const last = H.sleep.length ? H.sleep[H.sleep.length - 1] : null, n = last && H.nights.find((x) => x.day === last.day), tenth = (v) => v.toFixed(1);
-  const row = (pic, name, pts, fmt, unit, want) => { const c = against(pts, want); return c && fact(pic, name, fmt(c.last.y), unit, {cmp: c, usual: c.usual == null ? '–' : fmt(c.usual), sub: last && c.last.day !== last.day ? nice(c.last.day) : null}); };
+  const row = (pic, name, pts, fmt, unit, want) => { const c = against(pts, want); return c && fact(pic, name, fmt(c.last.y), unit, {cmp: c, usual: c.usual == null ? '–' : fmt(c.usual), sub: c.last.day !== state.day ? nice(c.last.day) : null}); };
   const when = last && (last.day === state.day ? 'Last night' : nice(last.day));
-  const vitals = part('Recovery and vitals', 'vs. previous 30 days', H.recovery.length ? row('bolt', 'Recovery', H.recovery, int, '%', 1) : fact('bolt', 'Recovery', '–', '', {sub: 'After about 8 nights'}),
+  const vitals = part('Recovery and vitals', 'vs. 30-day average', H.recovery.length ? row('bolt', 'Recovery', H.recovery, int, '%', 1) : fact('bolt', 'Recovery', '–', '', {sub: 'After about 8 nights'}),
     row('pulse', 'Heart rate variability', H.hrv, int, 'ms', 1), row('heart', 'Resting heart rate', H.rhr, int, 'bpm', -1), row('wind', 'Breathing rate', H.breath, tenth, '/min', 0), row('drop', 'Blood oxygen', H.oxygen, int, '%', 0), row('temp', 'Skin temperature', H.skin, tenth, '°F', 0));
   el.replaceChildren(...[
     h('div', {class: 'hero'}, last ? RINGS.sleep(H) : ring({name: 'Sleep', value: null}), n ? part(when, `${spell(n.minutes)} in bed`, stageChart(n)) : part(when || 'Sleep', null, h('p', {class: 'none'}, 'No sleep stages for this night.'))),
-    h('div', {class: 'two'}, n ? quality(H, n) : null, vitals),
+    h('div', {class: 'two'}, n ? quality(n) : null, vitals),
     h('div', {class: 'two'}, measure('Sleep each night', H.sleep, '', {bars: true, fmt: hours, first: 'Nothing yet.'}), stagesOverTime(H),
       schedule(H), H.recovery.length ? measure('Recovery', H.recovery, '%', {fmt: int, color: 'var(--green)'}) : null, measure('Heart rate variability', H.hrv, 'ms', {fmt: int, first: 'Nothing yet.'}), resting),
     H.recovery.length ? h('p', {class: 'soft'}, 'Recovery is our own estimate: half heart rate variability, a quarter resting heart rate, a quarter sleep.') : null].filter(Boolean));
@@ -298,7 +298,6 @@ function sleep() {
 
 /* Heart rate over a day or a workout, colored by zone, with a dotted line where each zone starts. from and to are minutes since midnight. */
 const ZONES = [['Light', '#5cbcf2'], ['Moderate', 'var(--green)'], ['Vigorous', 'var(--amber)'], ['Peak', 'var(--red)']];
-const PLAIN = [30, 110, 140, 170]; // round numbers, only until Google has worked out this person’s own
 const timeOf = (m) => { m = ((Math.round(m) % 1440) + 1440) % 1440; return (Math.floor(m / 60) % 12 || 12) + ':' + String(m % 60).padStart(2, '0') + (m < 720 ? ' AM' : ' PM'); };
 const minuteOf = (when) => +when.slice(11, 13) * 60 + +when.slice(14, 16);
 const spell = (m) => { m = Math.round(m); return m < 60 ? m + ' min' : Math.floor(m / 60) + 'h ' + String(m % 60).padStart(2, '0') + 'm'; };
@@ -306,16 +305,17 @@ let clips = 0;
 function beatChart(data, opts) { const el = h('div', {class: 'chart beats'}); drawn.set(el, () => paintBeats(el, data, opts)); watch.observe(el); return el; }
 function paintBeats(el, {bpm, every, zones}, {from = 0, to = 1440, ticks: labels, bands = [], label}) {
   const W = el.clientWidth, H = el.clientHeight; if (!W) return;
-  const known = Model.beats({bpm}), right = W - 34, topY = bands.length ? 26 : 8, base = H - 26, lo = Math.max(30, Math.floor((Math.min(...known) - 6) / 10) * 10), hi = Math.max(Math.max(...known) + 8, zones[2] + 10);
+  const known = Model.beats({bpm}), right = W - 34, topY = bands.length ? 26 : 8, base = H - 26, lo = Math.max(30, Math.floor((Math.min(...known) - 6) / 10) * 10), hi = Math.max(Math.max(...known) + 8, zones ? zones[2] + 10 : 0);
   const X = (m) => right * (m - from) / (to - from), Y = (v) => base - (base - topY) * (v - lo) / (hi - lo), mid = (i) => from + (i + .5) * every;
   const svg = s('svg', {viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': label}), text = (x, y, words, o) => { const n = s('text', {x, y, ...o}); n.textContent = words; svg.append(n); };
   bands.forEach(([a, b]) => { svg.append(s('rect', {x: X(a), y: topY - 4, width: Math.max(2, X(b) - X(a)), height: base - topY + 4, rx: 3, fill: '#ffffff12'})); const pic = icon('lift', 'var(--soft)'); Object.entries({x: (X(a) + X(b)) / 2 - 8, y: 2, width: 16, height: 16}).forEach(([k, v]) => pic.setAttribute(k, v)); svg.append(pic); });
   text(right + 8, Y(lo) + 4, String(lo)); svg.append(s('line', {x1: 0, x2: right, y1: base, y2: base, stroke: '#ffffff24'}));
-  zones.forEach((z, i) => { if (!i || z > hi) return; svg.append(s('line', {x1: 0, x2: right, y1: Y(z), y2: Y(z), stroke: ZONES[i][1], 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-dasharray': '0 7', opacity: .75})); text(right + 8, Y(z) + 4, String(z)); });
+  (zones || []).forEach((z, i) => { if (!i || z > hi) return; svg.append(s('line', {x1: 0, x2: right, y1: Y(z), y2: Y(z), stroke: ZONES[i][1], 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-dasharray': '0 7', opacity: .75})); text(right + 8, Y(z) + 4, String(z)); });
   labels.forEach(([m, words], i) => text(X(m), H - 6, words, {'text-anchor': i === 0 ? 'start' : i === labels.length - 1 && m === to ? 'end' : 'middle'}));
-  /* A short gap is bridged; a longer one, such as the band charging, stays open */
-  let d = '', gap = 99; bpm.forEach((v, i) => { if (v == null) { gap++; return; } d += (gap > (every < 5 ? 3 : 1) ? 'M' : 'L') + X(mid(i)).toFixed(1) + ' ' + Y(v).toFixed(1); gap = 0; });
-  zones.forEach((z, i) => { const id = 'zone' + (++clips), low = i ? Y(z) : H, high = i < 3 ? Y(zones[i + 1]) : -20; if (high >= low || i && z > hi) return;
+  /* Where there was no reading the line breaks; nothing is drawn across. h0 makes a lone reading a dot. */
+  let d = ''; bpm.forEach((v, i) => { if (v != null) d += (i && bpm[i - 1] != null ? 'L' : 'M') + X(mid(i)).toFixed(1) + ' ' + Y(v).toFixed(1) + (i && bpm[i - 1] != null ? '' : 'h0'); });
+  if (!zones) svg.append(s('path', {d, fill: 'none', stroke: 'var(--slate)', 'stroke-width': 2.25, 'stroke-linejoin': 'round', 'stroke-linecap': 'round'}));
+  (zones || []).forEach((z, i) => { const id = 'zone' + (++clips), low = i ? Y(z) : H, high = i < 3 ? Y(zones[i + 1]) : -20; if (high >= low || i && z > hi) return;
     svg.append(s('clipPath', {id}, s('rect', {x: -4, y: high, width: W + 8, height: low - high})), s('path', {d, fill: 'none', stroke: ZONES[i][1], 'stroke-width': 2.25, 'stroke-linejoin': 'round', 'stroke-linecap': 'round', 'clip-path': `url(#${id})`})); });
   const line = s('line', {y1: topY - 4, y2: base, stroke: '#fff', 'stroke-width': 2, opacity: 0}), dot = s('circle', {r: 5, fill: '#1b2227', stroke: '#fff', 'stroke-width': 2.5, opacity: 0}), tip = h('div', {class: 'tip'}); svg.append(line, dot);
   const has = bpm.map((v, i) => i).filter((i) => bpm[i] != null), show = (e) => {
@@ -332,16 +332,16 @@ const zoneBars = (spent, zones) => { const all = spent.reduce((a, b) => a + b, 0
 /* The whole day, with the workouts marked by Hevy's times */
 function heartDay(H, G) {
   const d = H && H.hearts.find((x) => x.day === state.day); if (!d) return null;
-  const all = Model.beats(d), newest = d.bpm.length * d.every, today = state.day === dayOf(new Date());
+  const all = Model.beats(d), today = state.day === dayOf(new Date());
   const bands = sessions(H, G).filter((w) => w.day === state.day && w.minutes).map((w) => [w.from, w.from + w.minutes]);
-  return h('div', {class: 'card', id: 'heart-day'}, h('div', {class: 'title'}, h('h2', null, 'Heart rate'), h('span', {class: 'cap'}, today ? `Latest ${all[all.length - 1]} bpm, ${timeOf(newest)}` : nice(state.day))),
+  return h('div', {class: 'card', id: 'heart-day'}, h('div', {class: 'title'}, h('h2', null, 'Heart rate'), h('span', {class: 'cap'}, today && d.last ? `Latest ${d.last[0]} bpm, ${timeOf(+d.last[1].slice(0, 2) * 60 + +d.last[1].slice(3))}` : nice(state.day))),
     h('div', {class: 'split'}, h('div', null, h('div', {class: 'num big'}, Math.min(...all) + '–' + Math.max(...all), h('small', null, 'bpm')),
-      beatChart(d, {bands, label: 'Heart rate through the day', ticks: [[0, '12 AM'], [360, '6 AM'], [720, '12 PM'], [1080, '6 PM']]})), zoneBars(d.spent || Model.inZones(d, d.zones), d.zones)));
+      beatChart(d, {bands, label: 'Heart rate through the day', ticks: [[0, '12 AM'], [360, '6 AM'], [720, '12 PM'], [1080, '6 PM']]}), h('p', {class: 'soft each'}, '5-minute averages. A gap means no reading.')), d.zones && d.spent ? zoneBars(d.spent, d.zones) : h('p', {class: 'none'}, 'Google hasn’t sent zones for this day.')));
 }
 /* Every workout, newest first: Hevy's with its own start and end, and runs. The heart rate comes from the Fitbit. */
 function sessions(H, G) {
-  const charts = H ? H.charts : [], zones = (day) => { const past = H ? H.hearts.filter((x) => x.day <= day) : []; return past.length ? past[past.length - 1].zones : PLAIN; };
-  const make = (key, more) => { const day = key.slice(0, 10), from = minuteOf(key), c = charts.find((x) => x.when.slice(0, 10) === day && Math.abs(minuteOf(x.when) - from) <= 5); return {key, day, from, zones: zones(day), ...more, chart: c && {...c, zones: zones(day)}}; };
+  const charts = H ? H.charts : [], zones = (day) => { const same = H && H.hearts.find((x) => x.day === day); return same ? same.zones : null; };
+  const make = (key, more) => { const day = key.slice(0, 10), from = minuteOf(key), c = charts.find((x) => x.when.slice(0, 10) === day && Math.abs(minuteOf(x.when) - from) <= 5); return {key, day, from, ...more, chart: c && {...c, zones: zones(day)}}; };
   const out = (G ? G.list : []).map((x) => make(x.day + ' ' + new Date(x.when).toTimeString().slice(0, 5), {name: x.title, sets: x.sets.length, minutes: x.minutes, pic: 'lift'}));
   if (H) H.runs.forEach((r) => out.push(make(r.when, {name: 'Run', run: r, minutes: r.minutes, pic: 'run'})));
   return out.sort((a, b) => b.key.localeCompare(a.key));
@@ -353,7 +353,7 @@ function workoutCard(H, G) {
   return h('div', {class: 'card', id: 'workout'}, h('div', {class: 'title'}, h('h2', null, w.name), h('span', {class: 'cap'}, nice(w.day))), h('p', {class: 'soft'}, timeOf(w.from) + (w.minutes ? ` to ${timeOf(end)}` : '')),
     h('div', {class: 'stats plain'}, w.run ? stat('Distance', w.run.miles == null ? '–' : String(one(w.run.miles)), 'mi') : stat('Sets', String(w.sets)), stat('Time', w.minutes ? spell(w.minutes) : '–'),
       stat('Average', c ? int(mean(bpm)) : w.run && w.run.heart ? int(w.run.heart) : '–', 'bpm'), stat('Peak', c ? String(Math.max(...bpm)) : '–', 'bpm')),
-    c ? h('div', {class: 'split'}, beatChart(c, {from: w.from, to: w.from + c.bpm.length * c.every, label: 'Heart rate during ' + w.name, ticks: [[w.from, timeOf(w.from)], [w.from + c.bpm.length * c.every / 2, timeOf(w.from + c.bpm.length * c.every / 2)], [w.from + c.bpm.length * c.every, timeOf(end)]]}), zoneBars(Model.inZones(c, c.zones), c.zones))
+    c ? h('div', {class: 'split'}, h('div', null, beatChart(c, {from: w.from, to: w.from + c.bpm.length * c.every, label: 'Heart rate during ' + w.name, ticks: [[w.from, timeOf(w.from)], [w.from + c.bpm.length * c.every / 2, timeOf(w.from + c.bpm.length * c.every / 2)], [w.from + c.bpm.length * c.every, timeOf(end)]]}), h('p', {class: 'soft each'}, '30-second averages.' + (bpm.length < c.bpm.length ? ` No reading for ${spell((c.bpm.length - bpm.length) * c.every)} of it.` : ''))), c.zones && c.spent ? zoneBars(c.spent, c.zones) : h('p', {class: 'none'}, 'Google hasn’t sent zones for this one.'))
       : h('p', {class: 'none'}, 'No heart rate for this one.'));
 }
 
@@ -366,17 +366,16 @@ function stageChart(n) {
       h('span', {class: 'lane' + (k === 'restless' ? ' thin' : ''), role: 'img', 'aria-label': `${name}, ${spell(sum)}`}, blocks.map(([a, b]) => h('i', {style: `left:${left(a)};width:${left(b)};background:${color}`, title: `${name}, ${timeOf(at0 + a)}, ${spell(b)}`})))); };
   return h('div', {class: 'night'}, STAGES.map(track), h('div', {class: 'row ends'}, [0, n.minutes / 2, n.minutes].map((m) => h('span', null, timeOf(at0 + m)))));
 }
-/* How good the night was. The ranges are the National Sleep Foundation's for adults (2017): asleep within 30 minutes, at most 1 long awakening, asleep 85% of the time in bed.
-   Nobody publishes one for restlessness, so that is held against this person's own nights once there are 7. Google keeps its own "sound sleep" to itself. */
-function quality(H, n) {
-  const old = H.nights.filter((x) => x.day < n.day && x.day >= shift(n.day, -30)).map((x) => x.rest / x.asleep), usual = old.length >= 7 ? mean(old) * 1.25 * n.asleep : null;
-  const bar = (name, value, words, top, [lo, hi], known = true) => { const good = value >= lo && value <= hi, color = !known ? 'var(--slate)' : good ? 'var(--green)' : 'var(--amber)', pos = (v) => Math.max(0, Math.min(100, v / top * 100));
-    return h('div', {class: 'gauge'}, h('div', {class: 'row'}, h('span', null, h('b', null, name)), h('span', null, h('b', {class: 'num'}, words), h('small', {class: 'verdict', style: 'color:' + color}, !known ? 'Learning your usual' : good ? 'In range' : value > hi ? 'Above range' : 'Below range'))),
-      h('span', {class: 'meter'}, h('i', {style: `width:${pos(value)}%;background:${color}`}), known ? h('u', {style: `left:${pos(lo)}%;width:${pos(hi) - pos(lo)}%`}) : null, h('em', {style: `left:clamp(9px, ${pos(value)}%, 100% - 9px)`}))); };
+/* How good the night was, from what Google sends and nothing else: its restless moments, its awake periods between the first and last sleep, and the time asleep
+   out of the time in bed. Google keeps "time to sound sleep" and "sound sleep" to itself, and sends 0 minutes to fall asleep for every night, so those are left out.
+   The one range shown is the National Sleep Foundation's for adults (2017): asleep at least 85% of the time in bed. */
+function quality(n) {
+  const share = Math.round(n.share * 100), good = share >= 85, color = good ? 'var(--green)' : 'var(--amber)', plain = (name, value, note) => h('div', {class: 'row'}, h('span', null, h('b', null, name), h('small', null, note)), h('b', {class: 'num'}, value));
   return h('div', {class: 'card'}, h('div', {class: 'title'}, h('h2', null, 'Sleep quality')), h('div', {class: 'gauges'},
-    bar('Time to fall asleep', n.fell, spell(n.fell), 90, [0, 30]), bar('Restlessness', n.rest, spell(n.rest), 60, [0, usual || 0], usual != null),
-    bar('Full awakenings', n.wakes, String(n.wakes), 5, [0, 1]), bar('Sleep efficiency', Math.round(n.share * 100), Math.round(n.share * 100) + '%', 100, [85, 100])),
-    h('p', {class: 'soft each'}, 'Dashed: the healthy range for adults. Efficiency is the share of your time in bed you slept.'));
+    h('div', {class: 'gauge'}, h('div', {class: 'row'}, h('span', null, h('b', null, 'Sleep efficiency')), h('span', null, h('b', {class: 'num'}, share + '%'), h('small', {class: 'verdict', style: 'color:' + color}, good ? 'In range' : 'Below range'))),
+      h('span', {class: 'meter'}, h('i', {style: `width:${share}%;background:${color}`}), h('u', {style: 'left:85%;width:15%'}), h('em', {style: `left:clamp(9px, ${share}%, 100% - 9px)`}))),
+    plain('Restlessness', spell(n.rest), n.restless.length + (n.restless.length === 1 ? ' time' : ' times')), plain('Times awake', String(n.wakes), 'after falling asleep')),
+    h('p', {class: 'soft each'}, 'Efficiency is time asleep out of time in bed. Dashed: 85% or more, the National Sleep Foundation’s range for adults.'));
 }
 /* In bed and out of bed on the last 7 nights */
 function schedule(H) {
@@ -404,6 +403,8 @@ function forWidget() {
   const H = state.health, G = state.gym;
   if (STILL || window.phone || !state.raw || state.day !== state.raw.today || !H && !G) return;
   const summary = Model.summary(H, G, state.day);
+  /* A widget without dates must not pass off an earlier reading as today's */
+  if (summary.weighed) summary.weight = null; if (summary.fatDay) summary.fat = null; if (summary.rested) summary.resting = null;
   mac('widget', {summary: JSON.stringify(summary)}).catch(() => {});
 }
 /* The day and its arrows show when asked for, and always on an earlier day */
