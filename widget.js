@@ -12,7 +12,7 @@ module.exports = async (link, Model, folder) => {
     let old = null;
     try { old = JSON.parse(fm.readString(saved)); } catch (e) { /* the first time */ }
     const today = Model.dayOf(new Date());
-    if (old && old.v === 2 && old.day === today && config.runsInWidget && Date.now() - old.at < 10 * 60000) return old.summary; // several widgets share one download
+    if (old && old.v === 3 && old.day === today && config.runsInWidget && Date.now() - old.at < 10 * 60000) return old.summary; // several widgets share one download
     try {
       const ask = new Request(`https://script.google.com/macros/s/${link.script}/exec`);
       ask.method = 'POST'; ask.timeoutInterval = 25; ask.headers = {'Content-Type': 'text/plain;charset=utf-8'}; ask.body = JSON.stringify({key: link.key});
@@ -21,7 +21,7 @@ module.exports = async (link, Model, folder) => {
       if (!answer.feed) throw new Error('No data');
       const health = Model.health(Model.table(answer.feed), today), gym = answer.lifts ? Model.lifting(Model.workouts(answer.lifts), today) : null;
       const summary = Model.summary(health, gym, today);
-      fm.writeString(saved, JSON.stringify({v: 2, at: Date.now(), day: today, summary}));
+      fm.writeString(saved, JSON.stringify({v: 3, at: Date.now(), day: today, summary}));
       return summary;
     } catch (e) { return old && old.day === today ? old.summary : null; } // offline: today's last numbers stay, an earlier day's don't
   }
@@ -57,33 +57,39 @@ module.exports = async (link, Model, folder) => {
     const row = w.addStack(), size = Math.min(100, Math.floor((wide - 28) / 3));
     put(row, 'hrv', s, size); row.addSpacer(); put(row, 'strength', s, size); row.addSpacer(); put(row, s.sleep ? 'sleep' : 'sets', s, size);
   }
-  /* The wide widget: three circles, each with the two readings that say the most about it. Only today's: what hasn't arrived is a dash. */
-  const STAGES = [['D', hex('a67de6')], ['R', hex('c4e8fb')], ['L', hex('5f7fb8')], ['A', hex('ffffff', .3)]], [deep, rem] = STAGES.map(([, color]) => color);
-  function column(row, [name, value, unit, parts, mark], pair, long, size) {
-    const box = row.addStack(), half = Math.floor((long - 5) / 2); box.layoutVertically();
-    const middle = (stack, width, add) => { const line = stack.addStack(); line.size = new Size(width, 0); line.addSpacer(); add(line); line.addSpacer(); };
-    const words = (line, text, font, color) => { const t = line.addText(text); t.font = font; t.textColor = color; t.lineLimit = 1; t.minimumScaleFactor = .8; };
-    middle(box, long, (line) => { const image = line.addImage(ring(size, value, unit, parts, mark)); image.imageSize = new Size(size, size); });
-    box.addSpacer(5);
-    middle(box, long, (line) => words(line, name.toUpperCase(), Font.boldSystemFont(10), white));
-    box.addSpacer(8);
-    const both = box.addStack();
-    pair.forEach(([label, number, color], i) => {
-      if (i) both.addSpacer(5);
-      const one = both.addStack(); one.layoutVertically();
-      middle(one, half, (line) => words(line, number == null ? '–' : number, narrow(16), number == null ? soft : color || white));
-      middle(one, half, (line) => words(line, label, Font.mediumSystemFont(9), soft));
+  const clock = (m) => { m = (m % 1440 + 1440) % 1440; return (Math.floor(m / 60) % 12 || 12) + ':' + String(Math.round(m % 60)).padStart(2, '0') + (m < 720 ? ' AM' : ' PM'); };
+  const long2 = (m) => Math.floor(Math.round(m) / 60) + ':' + String(Math.round(m) % 60).padStart(2, '0');
+  const say = (row, text, font, color) => { const t = row.addText(text); t.font = font; t.textColor = color; t.lineLimit = 1; t.minimumScaleFactor = .75; };
+  const NIGHT = [['A', 'Awake', hex('f29db9')], ['R', 'REM', hex('c4e8fb')], ['L', 'Light', hex('7f9fe6')], ['D', 'Deep', hex('a67de6')]];
+  const canvas = (wide, high) => { const d = new DrawContext(); d.size = new Size(wide, high); d.opaque = false; d.respectScreenScale = true; return d; };
+  const block = (d, x, y, wide, high, r, color) => { const p = new Path(); p.addRoundedRect(new Rect(x, y, wide, high), r, r); d.addPath(p); d.setFillColor(color); d.fillPath(); };
+  const show = (stack, d, wide, high) => { const i = stack.addImage(d.getImage()); i.imageSize = new Size(wide, high); };
+
+  /* The wide widget: last night drawn out on the left, recovery and strength on the right */
+  function plain(w, s, screen) {
+    const all = Math.min(screen, 440) * .86 - 30, right = Math.floor(all * .36), left = Math.floor(all - right - 20), tall = screen < 390 ? 14 : screen < 420 ? 15.5 : 17, row = w.addStack(), n = s.night;
+    const line = (box, wide, high) => { const r = box.addStack(); r.size = new Size(wide, high); r.centerAlignContent(); return r; };
+    const a = row.addStack(); a.layoutVertically();
+    const head = line(a, left, 12); say(head, 'SLEEP', Font.boldSystemFont(10), soft); head.addSpacer(); if (n) say(head, clock(n.start) + ' – ' + clock(n.start + n.minutes), Font.mediumSystemFont(10), soft);
+    a.addSpacer(2);
+    const big = line(a, left, 34); say(big, s.sleep ? s.sleep.replace(':', 'h ') + 'm' : 'No data yet', narrow(s.sleep ? 30 : 20), s.sleep ? white : soft); big.addSpacer();
+    a.addSpacer(5);
+    NIGHT.forEach(([k, name, color]) => {
+      const r = line(a, left, tall), lane = left - 38 - 32, label = r.addStack(), d = canvas(lane, 9); label.size = new Size(38, tall); label.centerAlignContent();
+      say(label, name, Font.mediumSystemFont(10.5), soft); label.addSpacer();
+      block(d, 0, 0, lane, 9, 2.5, hex('ffffff', .07)); if (n) n.stages.filter(([x]) => x === k).forEach(([, from, m]) => block(d, from / n.minutes * lane, 0, Math.max(1, m / n.minutes * lane), 9, Math.min(2, m / n.minutes * lane / 2), color));
+      show(r, d, lane, 9); r.addSpacer(); say(r, n ? long2(s.stages[k]) : '–', Font.boldSystemFont(11), n ? white : soft);
     });
+    row.addSpacer(20);
+    const b = row.addStack(); b.layoutVertically();
+    const vital = (name, now, usual) => { const r = line(b, right, tall + 3); say(r, name, Font.mediumSystemFont(10.5), soft); r.addSpacer(); say(r, now == null ? '–' : String(Math.round(now)), narrow(17), now == null ? soft : white); if (now != null && usual != null) { r.addSpacer(5); say(r, 'avg ' + Math.round(usual), Font.mediumSystemFont(9), soft); } };
+    say(line(b, right, 12), 'RECOVERY', Font.boldSystemFont(10), soft); b.addSpacer(2);
+    vital('HRV', s.hrv, s.hrvUsual); vital('Resting', s.rested ? null : s.resting, s.restingUsual);
+    b.addSpacer(8);
+    const top = line(b, right, 17); say(top, 'STRENGTH', Font.boldSystemFont(10), soft); top.addSpacer(); say(top, s.strength == null ? '–' : signed(s.strength) + '%', narrow(17), white); b.addSpacer(1);
+    const ms = s.muscles; (ms.length > 3 ? [ms[0], ms[1], ms[ms.length - 1]] : ms).forEach((m) => { const r = line(b, right, tall); say(r, m.name, Font.mediumSystemFont(10.5), soft); r.addSpacer(); say(r, signed(m.move) + '%', Font.boldSystemFont(11), TREND[m.trend]); });
   }
-  function three(w, s, screen) {
-    const long = Math.floor((Math.min(screen, 440) * .86 - 20 - 30) / 3), size = screen < 390 ? 60 : screen < 420 ? 66 : 74, row = w.addStack(), n = s.stages, bed = n && STAGES.reduce((sum, [k]) => sum + n[k], 0);
-    const time = (m) => Math.floor(Math.round(m) / 60) + ':' + String(Math.round(m) % 60).padStart(2, '0'), ms = s.muscles, ends = ms.length > 1 ? [ms[0], ms[ms.length - 1]] : ms; // the muscle that gained most and the one that gained least
-    column(row, RINGS.hrv(s), [['Resting HR', s.resting == null || s.rested ? null : String(Math.round(s.resting))], ['Breaths', s.breath == null ? null : s.breath.toFixed(1)]], long, size);
-    row.addSpacer();
-    column(row, !s.sleep ? ['Sleep', null, '', []] : n ? ['Sleep', s.sleep, '', STAGES.map(([k, color]) => [n[k] / bed, color])] : RINGS.sleep(s), [['Deep', n ? time(n.D) : null, deep], ['REM', n ? time(n.R) : null, rem]], long, size);
-    row.addSpacer();
-    column(row, RINGS.strength(s), ends.map((m) => [m.name, signed(m.move) + '%', TREND[m.trend]]), long, size);
-  }
+
   function muscle(w, m, wide) {
     const row = w.addStack(), long = wide - 84 - 44, d = new DrawContext(), half = long / 2, part = Math.min(1, Math.abs(m.move) / 20) * half; row.centerAlignContent();
     const text = (words, width, font, color, right) => { const box = row.addStack(); box.size = new Size(width, 16); box.centerAlignContent(); if (right) box.addSpacer(); const t = box.addText(words); t.font = font; t.textColor = color; t.lineLimit = 1; if (!right) box.addSpacer(); };
@@ -125,7 +131,7 @@ module.exports = async (link, Model, folder) => {
     const ground = new LinearGradient(); ground.colors = [hex('2a363f'), hex('141a1e')]; ground.locations = [0, 1]; w.backgroundGradient = ground;
     w.setPadding(16, 16, 16, 16);
     if (family === 'small') { const row = w.addStack(), size = Math.floor(Math.min(screen, 440) * .39 - 52); row.addSpacer(); put(row, s.hrv == null ? 'strength' : 'hrv', s, size); row.addSpacer(); return w; }
-    if (family === 'medium') { w.setPadding(10, 10, 10, 10); three(w, s, screen); return w; }
+    if (family === 'medium') { w.setPadding(10, 10, 10, 10); plain(w, s, screen); return w; }
     rings(w, s, wide);
     w.addSpacer(12);
     s.muscles.slice(0, screen < 390 ? 7 : 9).forEach((m) => muscle(w, m, wide));

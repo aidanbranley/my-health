@@ -183,7 +183,10 @@ const Model = (() => {
     const last = (pts) => pts && pts.length ? pts[pts.length - 1] : null, y = (pts) => last(pts) ? last(pts).y : null, fresh = (pts) => last(pts) && last(pts).day === today ? last(pts).y : null, // never an earlier day's as if it were today's
       from = (pts) => last(pts) && last(pts).day.slice(0, 10) !== today ? last(pts).day.slice(0, 10) : null;
     const lastNight = H && H.nights ? H.nights.find((n) => n.day === today) : null, slept = H ? fresh(H.sleep) : null, minutes = slept == null ? 0 : Math.round(slept * 60);
-    return {hrv: H ? fresh(H.hrv) : null, stages: lastNight ? lastNight.total : null, breath: H ? fresh(H.breath) : null, oxygen: H ? fresh(H.oxygen) : null, skin: H ? fresh(H.skin) : null, sleep: slept == null ? null : Math.floor(minutes / 60) + ':' + String(minutes % 60).padStart(2, '0'),
+    const month = (pts) => pts.filter((p) => p.day >= shift(today, -30) && p.day <= today), usual = (pts) => mean(month(pts).filter((p) => p.day < today).map((p) => p.y));
+    return {night: lastNight ? {start: +lastNight.start.slice(11, 13) * 60 + +lastNight.start.slice(14, 16), minutes: lastNight.minutes, stages: lastNight.stages} : null,
+      hrvUsual: H ? usual(H.hrv) : null, restingUsual: H ? usual(H.rhr) : null, // the last 30 days
+      hrv: H ? fresh(H.hrv) : null, stages: lastNight ? lastNight.total : null, breath: H ? fresh(H.breath) : null, oxygen: H ? fresh(H.oxygen) : null, skin: H ? fresh(H.skin) : null, sleep: slept == null ? null : Math.floor(minutes / 60) + ':' + String(minutes % 60).padStart(2, '0'),
       strength: G && G.move != null ? G.move * 100 : null, up: G ? G.up : 0, flat: G ? G.flat : 0, down: G ? G.down : 0, sets: G ? G.sets7 : null, usual: G ? G.setsUsual : null,
       muscles: G ? G.muscles.filter((m) => m.move != null).map((m) => ({name: m.name, move: m.move * 100, trend: m.trend})) : [], weight: H ? y(H.weight) : null, fat: H ? y(H.fat) : null, resting: H ? y(H.rhr) : null,
       day: today, weighed: H ? from(H.weight) : null, fatDay: H ? from(H.fat) : null, rested: H ? from(H.rhr) : null}; // the day of a reading that isn't today's
