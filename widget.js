@@ -154,7 +154,7 @@ module.exports = async (link, Model, folder) => {
     w.refreshAfterDate = new Date(Date.now() + 15 * 60000);
     if (s && !s.again && s.scale && kind === 'weight' && !lock) return weigh(w, s.scale, family, screen); // weigh-ins carry their own date, so a saved one is fine
     if (!s || s.again || s.old || kind === 'weight') {
-      const t = w.addText(s ? 'Open My Health and copy the widget again.' : 'No data yet'); t.font = Font.mediumSystemFont(lock ? 11 : 13); t.centerAlignText();
+      const t = w.addText(s ? 'Open Health and copy the widget again.' : 'No data yet'); t.font = Font.mediumSystemFont(lock ? 11 : 13); t.centerAlignText();
       if (!lock) { t.textColor = soft; w.backgroundColor = hex('1b2328'); }
       return w;
     }

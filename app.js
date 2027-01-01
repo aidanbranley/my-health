@@ -28,8 +28,9 @@ const spell = Model.spell, hours = (v) => spell(v * 60);
 const inRange = (pts) => state.days ? pts.filter((p) => p.day.slice(0, 10) >= shift(state.day, -state.days)) : pts;
 
 /* Drawings */
-/* A ring. part fills it; mark puts a white tick at the usual amount, with a lighter band around it. */
-function ring({name, value, unit, part, mark, color, go, slices}) {
+/* A ring. part fills it; mark puts a white tick at the usual amount, with a lighter band around it. slices are [size, color, name, value, opacity], out of whole.
+   gauge runs from the lowest to the highest reading, open at the bottom, with a tick at the average and a dot at today's. key lists what the ring shows, under its name. */
+function ring({name, value, unit, part, mark, color, go, slices, whole, gauge, key}) {
   const R = 90, C = 2 * Math.PI * R, W = 15, none = value == null, clamp = (v) => Math.max(0, Math.min(1, v));
   const circle = (o) => s('circle', {cx: 100, cy: 100, r: R, fill: 'none', 'stroke-width': W, ...o});
   const slice = (from, to, stroke) => circle({stroke, 'stroke-dasharray': `${C * (to - from)} ${C}`, transform: `rotate(${from * 360 - 90} 100 100)`});
@@ -37,13 +38,22 @@ function ring({name, value, unit, part, mark, color, go, slices}) {
   const fill = () => arc.setAttribute('stroke-dashoffset', C * (1 - clamp(part || 0)));
   if (none || !(part > 0)) arc.style.display = 'none';
   if (STILL) { arc.style.transition = 'none'; fill(); } else requestAnimationFrame(fill);
-  const svg = s('svg', {viewBox: '0 0 200 200', 'aria-hidden': 'true'}, circle({stroke: '#ffffff1c'}));
+  const svg = s('svg', {viewBox: '0 0 200 200', 'aria-hidden': 'true'}, gauge ? '' : circle({stroke: '#ffffff1c'}));
+  const words = h('span', null, none ? 'No data yet' : value, unit && !none ? h('small', null, unit) : null), num = h('span', {class: none ? 'num wait' : 'num'}, words);
+  if (gauge) {
+    const {lo, hi, usual, now} = gauge, place = (v) => .125 + .75 * (hi > lo ? (v - lo) / (hi - lo) : .5), spot = (v, r) => { const a = (place(v) + .25) * 2 * Math.PI; return [100 + r * Math.cos(a), 100 + r * Math.sin(a)]; };
+    svg.append(circle({stroke: color, 'stroke-linecap': 'round', 'stroke-dasharray': `${C * .75} ${C}`, transform: 'rotate(135 100 100)'}));
+    const [ax, ay] = spot(usual, R - W / 2 - 1), [bx, by] = spot(usual, R + W / 2 + 1), [x, y] = spot(now, R);
+    svg.append(s('line', {x1: ax, y1: ay, x2: bx, y2: by, stroke: '#1b2227', 'stroke-width': 4}), s('circle', {cx: x, cy: y, r: 12, fill: '#fff', stroke: '#1f292f', 'stroke-width': 5}));
+  }
   if (mark) svg.append(slice(clamp(mark * .85), clamp(mark * 1.15), '#ffffff38'));
   svg.append(arc);
-  if (slices) { const total = slices.reduce((n, [k]) => n + k, 0); let from = 0; slices.forEach(([k, c]) => { if (k) svg.append(slice(from + (k < total ? .006 : 0), from + k / total - (k < total ? .006 : 0), c)); from += k / total; }); }
+  if (slices) { const total = Math.max(whole || 0, slices.reduce((n, [k]) => n + k, 0)); let from = 0; slices.forEach(([k, c, label, amount, opacity]) => { if (k) { const bit = slice(from + (k < total ? .006 : 0), from + k / total - (k < total ? .006 : 0), c); if (opacity) bit.style.strokeOpacity = opacity; svg.append(bit);
+    /* Pointing at a piece names it in the middle */
+    if (label) { bit.style.pointerEvents = 'stroke'; bit.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') { num.classList.add('piece'); num.replaceChildren(h('span', null, amount, h('small', null, label))); } }); bit.addEventListener('pointerleave', () => { num.classList.remove('piece'); num.replaceChildren(words); }); } } from += k / total; }); }
   if (mark) svg.append(slice(mark - .004, mark + .004, '#fff'));
   return h(go ? 'button' : 'div', {type: go && 'button', class: 'ring', onclick: go && (() => open(go))},
-    h('span', {class: 'dial'}, svg, h('span', {class: none ? 'num wait' : 'num'}, h('span', null, none ? 'No data yet' : value, unit && !none ? h('small', null, unit) : null)), go ? null : h('span', {class: 'cap'}, name)), go ? h('span', {class: 'cap'}, name, h('span', {class: 'more', 'aria-hidden': 'true'}, '›')) : null);
+    h('span', {class: 'dial'}, svg, num, go ? null : h('span', {class: 'cap'}, name)), go ? h('span', {class: 'cap'}, name) : null, go && key && !none ? h('span', {class: 'key'}, key.map(([c, label, amount]) => h('span', null, c ? h('i', {style: 'background:' + c}) : null, label, h('b', null, amount)))) : null);
 }
 
 function ticks(lo, hi, n) {
@@ -128,8 +138,6 @@ function against(pts, want = 0) {
   return {last, usual, way: flat ? 0 : Math.sign(diff), tone: flat || !want ? '' : Math.sign(diff) === want ? 'good' : 'bad'};
 }
 const tri = (a) => h('span', {class: 'tri ' + (a ? a.tone : ''), 'aria-label': !a || a.usual == null ? null : a.way > 0 ? 'above usual' : a.way < 0 ? 'below usual' : 'about usual'}, !a || a.usual == null ? '' : a.way > 0 ? '▲' : a.way < 0 ? '▼' : '●');
-/* What the small numbers are an average of. Until there are 30 days of Fitbit nights, it says so. */
-const versus = (H) => { const first = H && [H.hrv, H.sleep, H.rhr].filter((p) => p.length).map((p) => p[0].day).sort()[0]; return first && first <= shift(state.day, -30) ? 'vs. 30-day average' : 'vs. average so far'; };
 const fact = (pic, name, value, unit, {cmp, usual, go, sub} = {}) => h(go ? 'button' : 'div', {type: go && 'button', class: 'fact', onclick: go && (() => open(go))}, icon(pic), h('span', {class: 'cap'}, name, sub ? h('span', {class: 'sub'}, sub) : null),
   h('span', {class: 'num'}, value, unit ? h('small', null, unit === '%' ? '%' : ' ' + unit) : null, usual ? h('em', null, usual) : null), cmp ? tri(cmp) : null);
 const part = (title, note, ...kids) => h('div', {class: 'part'}, h('div', {class: 'title'}, h('h2', null, title), note ? h('span', {class: 'cap'}, note) : null), kids.flat());
@@ -141,9 +149,15 @@ const NO_LIFTS = 'Your lifts will show here once Hevy is connected. In your Shee
 const empty = (which) => h('div', {class: 'card'}, h('p', {class: 'none'}, which === 'gym' ? NO_LIFTS : state.busy ? 'Loading.' : 'Nothing here yet.'));
 /* The rings, shared by Overview and each detail screen. The training and steps rings run to 1.5 times the usual amount. */
 const RINGS = {
-  hrv: (H, go) => ring({name: 'HRV', value: int(H.hrv[H.hrv.length - 1].y), unit: 'ms', part: 1, color: 'var(--blue)', go}), // the reading itself, so the circle is always whole
-  sleep: (H, go) => { const n = H.sleep[H.sleep.length - 1]; return ring({name: go ? 'Sleep' : 'Sleep of 8h', value: h('span', {class: 'time'}, hours(n.y).split(/(h|m| min)/).map((t) => /[hm]/.test(t) ? h('small', null, t.trim()) : t)), part: n.y / 8, color: 'var(--slate)', go}); },
-  strength: (G, go) => ring({name: 'Strength', value: G.move == null ? null : sign(G.move * 100), unit: '%', slices: [[G.up, COLOR.up], [G.flat, COLOR.flat], [G.down, COLOR.down]], go}),
+  /* Where last night sits between the lowest and highest of the last 30 days. Two nights or fewer have no range to speak of, so the circle stays whole. */
+  hrv: (H, go) => { const now = H.hrv[H.hrv.length - 1].y, seen = H.hrv.filter((p) => p.day >= shift(state.day, -30)).map((p) => p.y), before = seen.slice(0, -1), lo = Math.min(...seen), hi = Math.max(...seen), usual = mean(before);
+    return ring({name: 'HRV', value: int(now), unit: 'ms', color: 'var(--blue)', go, ...(seen.length > 2 && hi > lo ? {gauge: {lo, hi, usual, now}, key: [[null, 'High', int(hi)], [null, 'Average', int(usual)], [null, 'Low', int(lo)]]} : {part: 1})}); },
+  sleep: (H, go) => { const n = H.sleep[H.sleep.length - 1], night = H.nights.find((x) => x.day === n.day), stages = night && ['D', 'R', 'L'].map((k) => { const [, label, c] = STAGES.find(([x]) => x === k); return [night.total[k], c, label, spell(night.total[k])]; });
+    /* The whole circle is 8 hours, filled by last night's stages */
+    return ring({name: go ? 'Sleep' : 'Sleep of 8h', value: h('span', {class: 'time'}, hours(n.y).split(/(h|m| min)/).map((t) => /[hm]/.test(t) ? h('small', null, t.trim()) : t)), ...(stages ? {slices: stages, whole: 480, key: stages.map(([, c, label, v]) => [c, label, v])} : {part: n.y / 8, color: 'var(--slate)'}), go}); },
+  strength: (G, go) => ring({name: 'Strength', value: G.move == null ? null : sign(G.move * 100), unit: '%', 
+    /* One piece for each muscle, brighter the more it moved */
+    slices: G.muscles.filter((m) => m.move != null).map((m) => [1, COLOR[m.trend], m.name, pct(m.move), Math.min(1, .4 + Math.abs(m.move) * 4)]), key: [[COLOR.up, 'Up', String(G.up)], [COLOR.flat, 'Flat', String(G.flat)], [COLOR.down, 'Down', String(G.down)]], go}),
   training: (G, go) => ring({name: 'Weekly sets', value: String(G.sets7), part: G.setsUsual ? G.sets7 / G.setsUsual / 1.5 : 0, mark: G.setsUsual ? 1 / 1.5 : null, color: 'var(--blue)', go}),
 };
 const fresh = (pts) => pts.length > 0 && pts[pts.length - 1].day === state.day; // an earlier day never stands in for this one
@@ -160,7 +174,6 @@ const swing = (x, picked, onclick) => { const m = x.move, w = m == null ? 0 : Ma
     h('span', {class: 'track'}, m == null ? null : h('i', {style: `background:${COLOR[x.trend]};width:${w}%;${m < 0 ? 'right' : 'left'}:50%`})),
     h('span', {class: 'num', style: 'color:' + COLOR[x.trend]}, m == null ? '–' : pct(m))); };
 const legend = () => h('div', {class: 'legend cap'}, h('span'), h('span', {class: 'bad'}, '▼ Down'), h('span', {class: 'good'}, 'Up ▲'), h('span'));
-const SPAN = 'Last 2 weeks vs. the 2 before';
 /* A strength line as % gained or lost since the first week */
 const LINE = 'Gained or lost since your first week, counting the weight and reps of every set.';
 const level = (line, name, opts) => { const f = (y) => sign(y, '%'); return chart(line.map((p) => ({day: p.day, y: p.y - 100, lines: [f(p.y - 100) + ' since you started', 'Week of ' + short(p.day)]})), {color: 'var(--blue)', label: name + ' strength each week', say: f, fmt: f, ...opts}); };
@@ -187,9 +200,9 @@ function today() {
   if (H && H.sleep.length) graph('Sleep', 'moon', 'sleep', chart(seven(H.sleep, hours), {bars: true, color: 'var(--slate)', fmt: dec, axis: (v) => v + 'h', label: 'Sleep on each of the last 7 nights', short: true}));
   if (G) graph('Strength', 'up', 'strength', level(G.line.slice(-12), 'Overall', {short: true}), 'All lifts together. ' + LINE);
   if (H && H.weight.length) graph('Weight', 'scale', 'body', chart(H.weight.slice(-10).map((p) => ({...p, lines: [dec(p.y) + ' lb', nice(p.day)]})), {color: 'var(--slate)', fmt: dec, label: 'Your latest weigh-ins', short: true}), H.weight.length > 10 ? 'Your last 10 weigh-ins.' : null);
-  const muscles = G ? part('Strength by muscle', SPAN, h('div', {class: 'moves plain'}, legend(), G.muscles.map((m) => swing(m, null, () => openMuscle(m.name))))) : tell('Connect your lifts', 'In your Sheet: My Health, then Connect Hevy');
-  const heart = heartDay(H, G), done = sessions(H, G).filter((w) => w.day === state.day).map((w) => did(w, () => { state.workout = w.key; open('workout'); }));
-  el.replaceChildren(h('div', {class: 'rings'}, rings), ...[heart, done.length ? part(state.day === dayOf(new Date()) ? 'Today’s workout' : 'Workout', null, done) : null].filter(Boolean), h('div', {class: 'two'}, muscles, part('My dashboard', versus(H), rows)), h('div', {class: 'two'}, graphs), ...[getWidget()].filter(Boolean));
+  const muscles = G ? part('Strength by muscle', null, h('div', {class: 'moves plain'}, legend(), G.muscles.map((m) => swing(m, null, () => openMuscle(m.name))))) : tell('Connect your lifts', 'In your Sheet: My Health, then Connect Hevy');
+  const heart = heartDay(H, G), done = sessions(H, G).filter((w) => w.day === state.day).map((w) => brief(w, () => { state.workout = w.key; open('workout'); }));
+  el.replaceChildren(h('div', {class: 'rings'}, rings), ...[heart, done.length ? part(state.day === dayOf(new Date()) ? 'Today’s workout' : 'Workout', null, done) : null].filter(Boolean), h('div', {class: 'two'}, muscles, part('My dashboard', null, rows)), h('div', {class: 'two'}, graphs), ...[getWidget()].filter(Boolean));
 }
 
 /* On the iPhone: how to get the widget, which runs in the free Scriptable app */
@@ -231,12 +244,12 @@ function strength() {
   let detail;
   if (!pick) detail = h('div', {class: 'card'}, h('p', {class: 'none'}, 'Lifts show up here after 3 sessions.'));
   else if (byMuscle) { const last = (l) => l.points[l.points.length - 1].day, now = pick.lifts.filter((l) => last(l) >= shift(state.day, -28)), past = pick.lifts.filter((l) => !now.includes(l));
-    detail = board(pick.name, pick.move == null ? '–' : pct(pick.move), '', pick.move == null ? `No lift to compare in these 4 weeks. Last trained ${nice(pick.last)}.` : SPAN,
+    detail = board(pick.name, pick.move == null ? '–' : pct(pick.move), '', pick.move == null ? `No lift to compare in these 4 weeks. Last trained ${nice(pick.last)}.` : null,
       h('div', null, level(inRange(pick.line), pick.name, {short: true}), h('p', {class: 'soft each'}, LINE),
         now.map((l) => h('div', {class: 'lift'}, h('button', {type: 'button', class: 'to', onclick: () => showLift(l)}, h('h2', null, l.name, pick.helps.has(l) && h('small', {class: 'soft'}, 'Helper, counts half')), h('span', {class: 'num', style: 'color:' + COLOR[l.trend]}, l.move == null ? '' : pct(l.move)), h('span', {class: 'more', 'aria-hidden': 'true'}, '›')), history(l, 4))),
         past.length ? h('div', {class: 'lift'}, h('h2', {class: 'soft'}, 'Not done lately'), past.map((l) => h('button', {type: 'button', class: 'session to-lift', onclick: () => showLift(l)}, h('span', {class: 'soft'}, short(last(l))), h('span', null, l.name), h('span', {class: 'more', 'aria-hidden': 'true'}, '›')))) : null)); }
   else { const l = pick, lb = l.unit === 'lb', latest = l.points[l.points.length - 1], f = (y) => sign(y, '%');
-    detail = board(l.name, l.move == null ? '–' : pct(l.move), '', l.move == null ? `Nothing to compare in these 4 weeks. Last done ${nice(latest.day)}.` : SPAN,
+    detail = board(l.name, l.move == null ? '–' : pct(l.move), '', l.move == null ? `Nothing to compare in these 4 weeks. Last done ${nice(latest.day)}.` : null,
       h('div', null, chart(inRange(l.real).map((p) => ({day: p.day, y: p.y - 100, lines: [f(p.y - 100) + ' since you started', setsText(l, p), nice(p.day)]})), {color: 'var(--blue)', label: `${l.name} in each session`, say: f, fmt: f}),
         h('p', {class: 'soft each'}, 'Gained or lost since your first session, all sets counted.'),
         h('div', {class: 'lift'}, h('h2', null, 'Past sessions'), h('p', {class: 'soft'}, FEW), history(l, 12))),
@@ -244,10 +257,10 @@ function strength() {
         stat('Sessions', String(l.points.length), '', 'Last on ' + short(latest.day))]); }
   const group = (pic, name, t) => fact(pic, name, String(G[t]), '', {sub: names(t)});
   const tab = (id, words) => h('button', {type: 'button', 'aria-pressed': String(state.by === id), onclick: () => { state.by = id; strength(); }}, words);
-  el.replaceChildren(h('div', {class: 'hero'}, RINGS.strength(G), part('Your muscles', SPAN, group('up', 'Going up', 'up'), group('flat', 'Flat', 'flat'), group('down', 'Going down', 'down'))),
+  el.replaceChildren(h('div', {class: 'hero'}, RINGS.strength(G), part('Your muscles', null, group('up', 'Going up', 'up'), group('flat', 'Flat', 'flat'), group('down', 'Going down', 'down'))),
     workoutCard(H, G),
     h('div', {class: 'card'}, h('div', {class: 'head'}, h('h2', null, 'Overall strength'), range()), level(inRange(G.line), 'Overall', {short: true}), h('p', {class: 'soft each'}, LINE)),
-    h('div', {class: 'two'}, h('div', {class: 'card'}, h('div', {class: 'head'}, h('div', {class: 'range', role: 'group', 'aria-label': 'Show'}, tab('muscles', 'Muscles'), tab('lifts', 'Lifts')), h('span', {class: 'soft'}, SPAN)), legend(), list,
+    h('div', {class: 'two'}, h('div', {class: 'card'}, h('div', {class: 'head'}, h('div', {class: 'range', role: 'group', 'aria-label': 'Show'}, tab('muscles', 'Muscles'), tab('lifts', 'Lifts'))), legend(), list,
       h('details', {class: 'how soft'}, h('summary', null, 'How the % works'), h('p', null, 'Every set counts. Each session is compared with an earlier one set by set: your strongest set with your strongest, second with second, and so on. More weight or more reps in any of them raises the %, and one extra rep is worth about as much as 2.5% more weight. Extra sets don’t raise it, since those are volume. The % compares your last 2 weeks with the 2 weeks before. A lift counts fully for its main muscles and half for its helpers: dips count for chest and triceps, pull-ups for back and half for biceps. Sessions are compared with ones done at a similar point in the workout where there are enough. If not, that lift counts half. Within 1% counts as flat. Unusually light days are left out.'))), h('div', {class: 'stick'}, detail)),
     ...volume(G, H), ...(H ? [measure('Active heart rate', H.active, 'bpm', {fmt: int, color: 'var(--amber)', first: 'Your next workout with your Fitbit on will start this.', note: 'Your average during a workout.'})] : []));
   list.scrollTop = top;
@@ -257,6 +270,11 @@ const lastWeek = () => Array.from({length: 7}, (_, i) => shift(state.day, i - 6)
 /* A workout in a list */
 const did = (w, onclick) => h('button', {type: 'button', class: 'did', onclick}, h('span', {class: 'pill num', style: 'background:' + (w.run ? '#1f9d6b' : 'var(--blue)')}, icon(w.pic, '#fff', 2.3), h('span', null, w.run ? (w.run.miles == null ? '–' : String(one(w.run.miles))) : String(w.sets), h('small', null, w.run ? ' mi' : ' sets'))), h('span', {class: 'cap'}, w.name),
   h('span', {class: 'when'}, nice(w.day), h('br'), [timeOf(w.from), w.minutes && spell(w.minutes)].filter(Boolean).join(', ')));
+
+/* Today's workout on Overview: its name, then the numbers side by side */
+const brief = (w, onclick) => { const bpm = w.chart ? Model.beats(w.chart) : [];
+  return h('button', {type: 'button', class: 'brief', onclick}, h('span', {class: 'who'}, h('span', {class: 'badge', style: 'background:' + (w.run ? '#1f9d6b' : 'var(--blue)')}, icon(w.pic, '#fff', 2.3)), h('span', null, h('span', {class: 'cap'}, w.name), h('span', {class: 'sub'}, timeOf(w.from) + (w.minutes ? ' – ' + timeOf(w.from + w.minutes) : '')))),
+    [w.run ? ['Distance', w.run.miles == null ? '–' : String(one(w.run.miles)), 'mi'] : ['Sets', String(w.sets)], ['Time', w.minutes ? spell(w.minutes) : '–'], ['Average', bpm.length ? int(mean(bpm)) : w.run && w.run.heart ? int(w.run.heart) : '–', 'bpm'], ['Peak', bpm.length ? String(Math.max(...bpm)) : '–', 'bpm']].map((a) => stat(...a))); };
 
 /* Set volume and workouts, the lower half of Training */
 function volume(G, H) {
@@ -287,7 +305,7 @@ function sleep() {
   const last = H.sleep.length ? H.sleep[H.sleep.length - 1] : null, n = last && H.nights.find((x) => x.day === last.day), tenth = (v) => v.toFixed(1);
   const row = (pic, name, pts, fmt, unit, want) => { const c = against(pts, want); return c && fact(pic, name, fmt(c.last.y), unit, {cmp: c, usual: c.usual == null ? '–' : fmt(c.usual), sub: c.last.day !== state.day ? nice(c.last.day) : null}); };
   const when = last && (last.day === state.day ? 'Last night' : nice(last.day));
-  const vitals = part('Vitals', versus(H),
+  const vitals = part('Vitals', null,
     row('pulse', 'Heart rate variability', H.hrv, int, 'ms', 1), row('heart', 'Resting heart rate', H.rhr, int, 'bpm', -1), row('wind', 'Breathing rate', H.breath, tenth, '/min', 0), row('drop', 'Blood oxygen', H.oxygen, int, '%', 0), row('temp', 'Skin temperature', H.skin, tenth, '°F', 0));
   el.replaceChildren(...[
     h('div', {class: 'hero'}, last ? RINGS.sleep(H) : ring({name: 'Sleep', value: null}), n ? part(when, `${spell(n.minutes)} in bed`, stageChart(n)) : part(when || 'Sleep', null, h('p', {class: 'none'}, 'No sleep stages for this night.'))),
