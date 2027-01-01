@@ -83,11 +83,12 @@ module.exports = async (link, Model, folder) => {
     row.addSpacer(20);
     const b = row.addStack(); b.layoutVertically();
     const vital = (name, now, usual) => { const r = line(b, right, tall + 3); say(r, name, Font.mediumSystemFont(10.5), soft); r.addSpacer(); say(r, now == null ? '–' : String(Math.round(now)), narrow(17), now == null ? soft : white); if (now != null && usual != null) { r.addSpacer(5); say(r, 'avg ' + Math.round(usual), Font.mediumSystemFont(9), soft); } };
-    say(line(b, right, 12), 'RECOVERY', Font.boldSystemFont(10), soft); b.addSpacer(2);
+    const recovery = line(b, right, 12); say(recovery, 'RECOVERY', Font.boldSystemFont(10), soft); recovery.addSpacer(); b.addSpacer(2);
     vital('HRV', s.hrv, s.hrvUsual); vital('Resting', s.rested ? null : s.resting, s.restingUsual);
-    b.addSpacer(8);
-    const top = line(b, right, 17); say(top, 'STRENGTH', Font.boldSystemFont(10), soft); top.addSpacer(); say(top, s.strength == null ? '–' : signed(s.strength) + '%', narrow(17), white); b.addSpacer(1);
-    const ms = s.muscles; (ms.length > 3 ? [ms[0], ms[1], ms[ms.length - 1]] : ms).forEach((m) => { const r = line(b, right, tall); say(r, m.name, Font.mediumSystemFont(10.5), soft); r.addSpacer(); say(r, signed(m.move) + '%', Font.boldSystemFont(11), TREND[m.trend]); });
+    b.addSpacer(10);
+    const strength = line(b, right, 12); say(strength, 'STRENGTH', Font.boldSystemFont(10), soft); strength.addSpacer(); b.addSpacer(2);
+    const n2 = s.strength == null ? null : Math.round(s.strength), sum = line(b, right, 34); say(sum, n2 == null ? 'No data yet' : signed(n2) + '%', narrow(n2 == null ? 20 : 30), n2 == null ? soft : TREND[n2 > 1 ? 'up' : n2 < -1 ? 'down' : 'flat']); sum.addSpacer();
+    const than = line(b, right, 13); say(than, 'vs. 2 weeks before', Font.mediumSystemFont(10), soft); than.addSpacer();
   }
 
   function muscle(w, m, wide) {
