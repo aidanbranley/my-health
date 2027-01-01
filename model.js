@@ -56,6 +56,17 @@ const Model = (() => {
     return {day: r.When, start: d.start, minutes: d.minutes, stages: d.stages, restless, total, asleep, rest: restless.reduce((n, [, m]) => n + m, 0), share: asleep / d.minutes,
       wakes: d.stages.filter(([k], i) => k === 'A' && i > fell && i < woke).length};
   }
+  /* The night as one linked chart, as in Google Health. order lists the lanes from the top. A block is square where it meets the line to the next or the last
+     stage and round everywhere else: [top left, top right, bottom right, bottom left]. A join is the line where one stage turns into another. */
+  function linked(stages, order) {
+    const lane = ([k]) => order.indexOf(k), all = stages.filter((s) => lane(s) >= 0);
+    const blocks = all.map((s, i) => { const y = lane(s), to = (q) => q ? Math.sign(lane(q) - y) : 0, before = to(all[i - 1]), after = to(all[i + 1]);
+      return {k: s[0], lane: y, from: s[1], long: s[2], round: [before !== -1, after !== -1, after !== 1, before !== 1]}; });
+    const joins = blocks.slice(1).map((b, i) => { const a = blocks[i], up = a.lane < b.lane ? a : b, low = up === a ? b : a; return {at: b.from, top: up.lane, bottom: low.lane, colors: [up.k, low.k]}; }).filter((j) => j.top !== j.bottom);
+    return {blocks, joins};
+  }
+  /* 2h 1m, 4h, 30 min: no leading zeros */
+  const spell = (m) => { m = Math.round(m); return m < 60 ? m + ' min' : Math.floor(m / 60) + 'h' + (m % 60 ? ' ' + m % 60 + 'm' : ''); };
   const beats = (d) => d && d.bpm ? d.bpm.filter((n) => n != null) : [];
 
   /* Steps, weigh-ins, runs, sleep and vitals */
@@ -192,6 +203,6 @@ const Model = (() => {
       day: today, weighed: H ? from(H.weight) : null, fatDay: H ? from(H.fat) : null, rested: H ? from(H.rhr) : null}; // the day of a reading that isn't today's
   }
 
-  return {beats, table, workouts, health, summary, lifting, dayOf, at, shift, mean, one, monday, musclesOf, sharesOf, DAY};
+  return {linked, spell, beats, table, workouts, health, summary, lifting, dayOf, at, shift, mean, one, monday, musclesOf, sharesOf, DAY};
 })();
 if (typeof module !== 'undefined') module.exports = Model;

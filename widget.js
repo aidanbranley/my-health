@@ -40,10 +40,11 @@ module.exports = async (link, Model, folder) => {
     else { const s = size * (String(value + unit).length > 5 ? .23 : String(value + unit).length > 4 ? .27 : .32); d.setFont(narrow(s)); d.drawTextInRect(value + unit, new Rect(line, size / 2 - s * .7, size - 2 * line, s * 1.5)); }
     return d.getImage();
   }
+  const slept = (s) => { const [hours, minutes] = s.sleep.split(':').map(Number); return Model.spell(hours * 60 + minutes); }; // 8h 3m
   const RINGS = {
     hrv: (s) => ['HRV', s.hrv == null ? null : String(Math.round(s.hrv)), ' ms', s.hrv == null ? [] : [[1, blue]]],
     strength: (s) => { const all = Math.max(1, s.up + s.flat + s.down); return ['Strength', s.strength == null ? null : signed(s.strength), '%', ['up', 'flat', 'down'].filter((t) => s[t]).map((t) => [s[t] / all, TREND[t]])]; },
-    sleep: (s) => { const [hours, minutes] = s.sleep.split(':').map(Number); return ['Sleep', s.sleep, '', [[Math.min(1, (hours + minutes / 60) / 8), hex('86abc5')]]]; },
+    sleep: (s) => { const [hours, minutes] = s.sleep.split(':').map(Number); return ['Sleep', slept(s), '', [[Math.min(1, (hours + minutes / 60) / 8), hex('86abc5')]]]; },
     sets: (s) => ['Weekly sets', s.sets == null ? null : String(s.sets), '', s.sets && s.usual ? [[Math.min(1, s.sets / s.usual / 1.5), blue]] : [], s.usual ? 1 / 1.5 : null],
   };
   function put(stack, kind, s, size) {
@@ -58,7 +59,6 @@ module.exports = async (link, Model, folder) => {
     put(row, 'hrv', s, size); row.addSpacer(); put(row, 'strength', s, size); row.addSpacer(); put(row, s.sleep ? 'sleep' : 'sets', s, size);
   }
   const clock = (m) => { m = (m % 1440 + 1440) % 1440; return (Math.floor(m / 60) % 12 || 12) + ':' + String(Math.round(m % 60)).padStart(2, '0') + (m < 720 ? ' AM' : ' PM'); };
-  const long2 = (m) => Math.floor(Math.round(m) / 60) + ':' + String(Math.round(m) % 60).padStart(2, '0');
   const say = (row, text, font, color) => { const t = row.addText(text); t.font = font; t.textColor = color; t.lineLimit = 1; t.minimumScaleFactor = .75; };
   const NIGHT = [['A', 'Awake', hex('f29db9')], ['R', 'REM', hex('c4e8fb')], ['L', 'Light', hex('7f9fe6')], ['D', 'Deep', hex('a67de6')]];
   const canvas = (wide, high) => { const d = new DrawContext(); d.size = new Size(wide, high); d.opaque = false; d.respectScreenScale = true; return d; };
@@ -67,28 +67,36 @@ module.exports = async (link, Model, folder) => {
 
   /* The wide widget: last night drawn out on the left, recovery and strength on the right */
   function plain(w, s, screen) {
-    const all = Math.min(screen, 440) * .86 - 30, right = Math.floor(all * .36), left = Math.floor(all - right - 20), tall = screen < 390 ? 14 : screen < 420 ? 15.5 : 17, row = w.addStack(), n = s.night;
+    const all = Math.min(screen, 440) * .86 - 30, right = Math.floor(all * .345), left = Math.floor(all - right - 20), tall = screen < 390 ? 15 : screen < 420 ? 17 : 19, row = w.addStack(), n = s.night;
     const line = (box, wide, high) => { const r = box.addStack(); r.size = new Size(wide, high); r.centerAlignContent(); return r; };
     const a = row.addStack(); a.layoutVertically();
     const head = line(a, left, 12); say(head, 'SLEEP', Font.boldSystemFont(10), soft); head.addSpacer(); if (n) say(head, clock(n.start) + ' – ' + clock(n.start + n.minutes), Font.mediumSystemFont(10), soft);
     a.addSpacer(2);
-    const big = line(a, left, 34); say(big, s.sleep ? s.sleep.replace(':', 'h ') + 'm' : 'No data yet', narrow(s.sleep ? 30 : 20), s.sleep ? white : soft); big.addSpacer();
+    const big = line(a, left, 34); say(big, s.sleep ? slept(s) : 'No data yet', narrow(s.sleep ? 30 : 20), s.sleep ? white : soft); big.addSpacer();
     a.addSpacer(5);
-    NIGHT.forEach(([k, name, color]) => {
-      const r = line(a, left, tall), lane = left - 38 - 32, label = r.addStack(), d = canvas(lane, 9); label.size = new Size(38, tall); label.centerAlignContent();
-      say(label, name, Font.mediumSystemFont(10.5), soft); label.addSpacer();
-      block(d, 0, 0, lane, 9, 2.5, hex('ffffff', .07)); if (n) n.stages.filter(([x]) => x === k).forEach(([, from, m]) => block(d, from / n.minutes * lane, 0, Math.max(1, m / n.minutes * lane), 9, Math.min(2, m / n.minutes * lane / 2), color));
-      show(r, d, lane, 9); r.addSpacer(); say(r, n ? long2(s.stages[k]) : '–', Font.boldSystemFont(11), n ? white : soft);
-    });
+    const chart = a.addStack(), lane = left - 37 - 45, bar = tall - 5.5, d = canvas(lane, tall * 4), top = (i) => i * tall + 2.5, x = (m) => m / n.minutes * lane;
+    const side = (wide, fill) => { const col = chart.addStack(); col.layoutVertically(); NIGHT.forEach((stage) => fill(line(col, wide, tall), stage)); };
+    side(37, (r, [, name]) => { say(r, name, Font.mediumSystemFont(10.5), soft); r.addSpacer(); });
+    NIGHT.forEach((_, i) => block(d, 0, top(i), lane, bar, bar / 2, hex('ffffff', .07)));
+    if (n) { const {blocks, joins} = Model.linked(n.stages, NIGHT.map(([k]) => k)), faint = ['f29db9', 'c4e8fb', '7f9fe6', 'a67de6'];
+      joins.forEach((j) => { const px = Math.min(lane - 1, Math.max(0, x(j.at) - .5)), from = top(j.top) + bar, to = top(j.bottom), mid = (from + to) / 2; d.setFillColor(hex(faint[j.top], .5)); d.fillRect(new Rect(px, from, 1, mid - from)); d.setFillColor(hex(faint[j.bottom], .5)); d.fillRect(new Rect(px, mid, 1, to - mid)); });
+      blocks.forEach((q) => { const l = x(q.from), e = l + Math.max(1.2, x(q.long)), t = top(q.lane), u = t + bar, r = Math.min((e - l) / 2, bar / 2), [tl, tr, br, bl] = q.round.map((on) => on ? r : 0), p = new Path(), at = (X, Y) => new Point(X, Y);
+        p.move(at(l + tl, t)); p.addLine(at(e - tr, t)); p.addQuadCurve(at(e, t + tr), at(e, t)); p.addLine(at(e, u - br)); p.addQuadCurve(at(e - br, u), at(e, u)); p.addLine(at(l + bl, u)); p.addQuadCurve(at(l, u - bl), at(l, u)); p.addLine(at(l, t + tl)); p.addQuadCurve(at(l + tl, t), at(l, t));
+        d.addPath(p); d.setFillColor(NIGHT[q.lane][2]); d.fillPath(); }); }
+    show(chart, d, lane, tall * 4);
+    side(45, (r, [k]) => { r.addSpacer(); say(r, n ? Model.spell(s.stages[k]) : '–', Font.boldSystemFont(11), n ? white : soft); });
     row.addSpacer(20);
     const b = row.addStack(); b.layoutVertically();
-    const vital = (name, now, usual) => { const r = line(b, right, tall + 3); say(r, name, Font.mediumSystemFont(10.5), soft); r.addSpacer(); say(r, now == null ? '–' : String(Math.round(now)), narrow(17), now == null ? soft : white); if (now != null && usual != null) { r.addSpacer(5); say(r, 'avg ' + Math.round(usual), Font.mediumSystemFont(9), soft); } };
     const recovery = line(b, right, 12); say(recovery, 'RECOVERY', Font.boldSystemFont(10), soft); recovery.addSpacer(); b.addSpacer(2);
-    vital('HRV', s.hrv, s.hrvUsual); vital('Resting', s.rested ? null : s.resting, s.restingUsual);
-    b.addSpacer(10);
+    const pair = b.addStack(), vital = (name, now, usual) => {
+      const wide = Math.floor(right / 2), box = pair.addStack(), part = (high, text, font, color) => { const r = line(box, wide, high); say(r, text, font, color); r.addSpacer(); }; box.layoutVertically();
+      part(25, now == null ? '–' : String(Math.round(now)), narrow(24), now == null ? soft : white); part(12, name, Font.mediumSystemFont(10), soft); box.addSpacer(3);
+      const r = line(box, wide, 14), pill = r.addStack(); r.addSpacer(); pill.backgroundColor = hex('ffffff', .1); pill.cornerRadius = 7; pill.setPadding(1, 6, 1, 6); say(pill, 'avg ' + (usual == null ? '–' : Math.round(usual)), Font.semiboldSystemFont(9), white);
+    };
+    vital('HRV', s.hrv, s.hrvUsual); vital('Resting HR', s.rested ? null : s.resting, s.restingUsual);
+    b.addSpacer(screen < 390 ? 6 : 9);
     const strength = line(b, right, 12); say(strength, 'STRENGTH', Font.boldSystemFont(10), soft); strength.addSpacer(); b.addSpacer(2);
-    const n2 = s.strength == null ? null : Math.round(s.strength), sum = line(b, right, 34); say(sum, n2 == null ? 'No data yet' : signed(n2) + '%', narrow(n2 == null ? 20 : 30), n2 == null ? soft : TREND[n2 > 1 ? 'up' : n2 < -1 ? 'down' : 'flat']); sum.addSpacer();
-    const than = line(b, right, 13); say(than, 'vs. 2 weeks before', Font.mediumSystemFont(10), soft); than.addSpacer();
+    const now = s.strength == null ? null : Math.round(s.strength), sum = line(b, right, 30); say(sum, now == null ? 'No data yet' : now ? (now > 0 ? 'Up ' : 'Down ') + Math.abs(now) + '%' : 'No change', narrow(now ? 26 : 19), now == null ? soft : TREND[now > 1 ? 'up' : now < -1 ? 'down' : 'flat']); sum.addSpacer();
   }
 
   function muscle(w, m, wide) {
@@ -125,7 +133,7 @@ module.exports = async (link, Model, folder) => {
       return w;
     }
     if (family === 'accessoryRectangular') {
-      [s.hrv == null ? null : ['HRV', Math.round(s.hrv) + ' ms'], s.sleep && ['Sleep', s.sleep], ['Strength', strength], ['Weekly sets', s.sets == null ? '–' : String(s.sets)], s.weight && !s.weighed && ['Weight', Model.one(s.weight) + ' lb']].filter(Boolean).slice(0, 3).forEach(([name, value]) => {
+      [s.hrv == null ? null : ['HRV', Math.round(s.hrv) + ' ms'], s.sleep && ['Sleep', slept(s)], ['Strength', strength], ['Weekly sets', s.sets == null ? '–' : String(s.sets)], s.weight && !s.weighed && ['Weight', Model.one(s.weight) + ' lb']].filter(Boolean).slice(0, 3).forEach(([name, value]) => {
         const row = w.addStack(), a = row.addText(name); a.font = Font.mediumSystemFont(13); row.addSpacer(); const b = row.addText(value); b.font = Font.boldSystemFont(13); });
       return w;
     }

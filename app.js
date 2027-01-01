@@ -24,7 +24,7 @@ const int = (n) => Math.round(n).toLocaleString('en-US');
 const short = (day) => at(day).toLocaleDateString('en-US', {month: 'short', day: 'numeric'});
 const nice = (day) => { const t = dayOf(new Date()); day = day.slice(0, 10); return day === t ? 'Today' : day === shift(t, -1) ? 'Yesterday' : at(day).toLocaleDateString('en-US', {weekday: 'short', month: 'short', day: 'numeric'}); };
 const pace = (m) => { const x = Math.round(m * 60); return Math.floor(x / 60) + ':' + String(x % 60).padStart(2, '0'); };
-const hours = (v) => { const m = Math.round(v * 60); return Math.floor(m / 60) + 'h ' + String(m % 60).padStart(2, '0') + 'm'; };
+const spell = Model.spell, hours = (v) => spell(v * 60);
 const inRange = (pts) => state.days ? pts.filter((p) => p.day.slice(0, 10) >= shift(state.day, -state.days)) : pts;
 
 /* Drawings */
@@ -142,7 +142,7 @@ const empty = (which) => h('div', {class: 'card'}, h('p', {class: 'none'}, which
 /* The rings, shared by Overview and each detail screen. The training and steps rings run to 1.5 times the usual amount. */
 const RINGS = {
   hrv: (H, go) => ring({name: 'HRV', value: int(H.hrv[H.hrv.length - 1].y), unit: 'ms', part: 1, color: 'var(--blue)', go}), // the reading itself, so the circle is always whole
-  sleep: (H, go) => { const n = H.sleep[H.sleep.length - 1]; return ring({name: go ? 'Sleep' : 'Sleep of 8h', value: hours(n.y).replace('h ', ':').replace('m', ''), part: n.y / 8, color: 'var(--slate)', go}); },
+  sleep: (H, go) => { const n = H.sleep[H.sleep.length - 1]; return ring({name: go ? 'Sleep' : 'Sleep of 8h', value: h('span', {class: 'time'}, hours(n.y).split(/(h|m| min)/).map((t) => /[hm]/.test(t) ? h('small', null, t.trim()) : t)), part: n.y / 8, color: 'var(--slate)', go}); },
   strength: (G, go) => ring({name: 'Strength', value: G.move == null ? null : sign(G.move * 100), unit: '%', slices: [[G.up, COLOR.up], [G.flat, COLOR.flat], [G.down, COLOR.down]], go}),
   training: (G, go) => ring({name: 'Weekly sets', value: String(G.sets7), part: G.setsUsual ? G.sets7 / G.setsUsual / 1.5 : 0, mark: G.setsUsual ? 1 / 1.5 : null, color: 'var(--blue)', go}),
 };
@@ -300,7 +300,6 @@ function sleep() {
 const ZONES = [['Light', '#5cbcf2'], ['Moderate', 'var(--green)'], ['Vigorous', 'var(--amber)'], ['Peak', 'var(--red)']];
 const timeOf = (m) => { m = ((Math.round(m) % 1440) + 1440) % 1440; return (Math.floor(m / 60) % 12 || 12) + ':' + String(m % 60).padStart(2, '0') + (m < 720 ? ' AM' : ' PM'); };
 const minuteOf = (when) => +when.slice(11, 13) * 60 + +when.slice(14, 16);
-const spell = (m) => { m = Math.round(m); return m < 60 ? m + ' min' : Math.floor(m / 60) + 'h ' + String(m % 60).padStart(2, '0') + 'm'; };
 let clips = 0;
 function beatChart(data, opts) { const el = h('div', {class: 'chart beats'}); drawn.set(el, () => paintBeats(el, data, opts)); watch.observe(el); return el; }
 function paintBeats(el, {bpm, every, zones}, {from = 0, to = 1440, ticks: labels, bands = [], label}) {
@@ -357,14 +356,28 @@ function workoutCard(H, G) {
       : h('p', {class: 'none'}, 'No heart rate for this one.'));
 }
 
-/* A night: a track for each stage with its blocks where they happened, as in Google Health */
+/* A night as one linked chart, as in Google Health: a lane for each stage, and a line wherever one turns into the next */
 const STAGES = [['A', 'Awake', '#f29db9'], ['restless', 'Restless', 'var(--amber)'], ['R', 'REM', '#c4e8fb'], ['L', 'Light', '#93b5fa'], ['D', 'Deep', '#9068d0']];
 function stageChart(n) {
-  const at0 = minuteOf(n.start), left = (m) => (m / n.minutes * 100).toFixed(2) + '%';
-  const track = ([k, name, color]) => { const blocks = k === 'restless' ? n.restless : n.stages.filter(([x]) => x === k).map(([, a, b]) => [a, b]), sum = k === 'restless' ? n.rest : n.total[k];
-    return h('div', {class: 'stage'}, h('div', {class: 'row'}, h('span', null, h('b', null, name)), h('span', null, h('b', {class: 'num'}, spell(sum)), h('small', {class: 'share'}, Math.round(sum / n.minutes * 100) + '%'))),
-      h('span', {class: 'lane' + (k === 'restless' ? ' thin' : ''), role: 'img', 'aria-label': `${name}, ${spell(sum)}`}, blocks.map(([a, b]) => h('i', {style: `left:${left(a)};width:${left(b)};background:${color}`, title: `${name}, ${timeOf(at0 + a)}, ${spell(b)}`})))); };
-  return h('div', {class: 'night'}, STAGES.map(track), h('div', {class: 'row ends'}, [0, n.minutes / 2, n.minutes].map((m) => h('span', null, timeOf(at0 + m)))));
+  const at0 = minuteOf(n.start), HIGH = 26, STEP = 62, TOP = 30, el = h('div', {class: 'night'}), sum = (k) => k === 'restless' ? n.rest : n.total[k];
+  const names = STAGES.map(([k, name], i) => h('span', {class: 'name', style: `top:${i * STEP}px`}, h('b', null, name), ` • ${spell(sum(k))}`)), part = STAGES.map(([k], i) => h('span', {class: 'share', style: `top:${i * STEP}px`}, Math.round(sum(k) / n.minutes * 100) + '%'));
+  const box = h('div', {class: 'lanes', role: 'img', 'aria-label': STAGES.map(([k, name]) => `${name}, ${spell(sum(k))}`).join('. ')}), {blocks, joins} = Model.linked(n.stages, STAGES.map(([k]) => k)), hue = Object.fromEntries(STAGES.map(([k, , c]) => [k, c]));
+  box.append(...names, ...part);
+  const draw = () => {
+    const W = box.clientWidth; if (!W) return; const x = (m) => m / n.minutes * W, y = (i) => i * STEP + TOP, old = box.querySelector('svg'), svg = s('svg', {width: W, height: STEP * 5 - 6, 'aria-hidden': 'true'});
+    const words = names.map((e) => e.offsetWidth + 8), ends = part.map((e) => W - e.offsetWidth - 8);
+    STAGES.forEach((_, i) => svg.append(s('rect', {x: 0, y: y(i), width: W, height: HIGH, rx: HIGH / 2, fill: '#ffffff12'})));
+    /* The lines fade from one stage's color to the other's, and step aside for the words */
+    joins.forEach((j) => { const px = Math.min(W - 1, Math.max(1, x(j.at)));
+      for (let i = j.top; i < j.bottom; i++) { const at = (i + .5 - j.top) / (j.bottom - j.top), color = `color-mix(in srgb, ${hue[j.colors[0]]} ${Math.round(100 - at * 100)}%, ${hue[j.colors[1]]})`, line = (a, b) => svg.append(s('rect', {x: px - 1, y: a, width: 2, height: b - a, style: `fill:${color}`, opacity: .5}));
+        const a = y(i) + HIGH, b = y(i + 1); if (px < words[i + 1] || px > ends[i + 1]) { line(a, a + 7); line(b - 2, b); } else line(a, b);
+        if (i > j.top) line(y(i), y(i) + HIGH); } });
+    n.restless.forEach(([a, m]) => svg.append(s('rect', {x: x(a), y: y(1), width: Math.max(1.5, x(m)), height: HIGH, style: 'fill:var(--amber)'})));
+    blocks.forEach((b) => { const l = x(b.from), w = Math.max(2, x(b.long)), t = y(b.lane), e = t + HIGH, r = Math.min(w / 2, HIGH / 2), [p, q, u, v] = b.round.map((on) => on ? r : 0);
+      svg.append(s('path', {d: `M${l + p} ${t}H${l + w - q}Q${l + w} ${t} ${l + w} ${t + q}V${e - u}Q${l + w} ${e} ${l + w - u} ${e}H${l + v}Q${l} ${e} ${l} ${e - v}V${t + p}Q${l} ${t} ${l + p} ${t}Z`, style: `fill:${hue[b.k]}`}, s('title', null, `${STAGES[b.lane][1]}, ${timeOf(at0 + b.from)}, ${spell(b.long)}`))); });
+    if (old) old.replaceWith(svg); else box.prepend(svg);
+  };
+  drawn.set(box, draw); watch.observe(box); el.append(box, h('div', {class: 'row ends'}, [0, n.minutes / 2, n.minutes].map((m) => h('span', null, timeOf(at0 + m))))); return el;
 }
 /* How good the night was, from what Google sends and nothing else: its restless moments, its awake periods between the first and last sleep, and the time asleep
    out of the time in bed. Google keeps "time to sound sleep" and "sound sleep" to itself, and sends 0 minutes to fall asleep for every night, so those are left out.
