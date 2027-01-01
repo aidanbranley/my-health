@@ -58,7 +58,7 @@ const Model = (() => {
   }
   const beats = (d) => d && d.bpm ? d.bpm.filter((n) => n != null) : [];
 
-  /* Steps, weigh-ins, runs, sleep and recovery */
+  /* Steps, weigh-ins, runs, sleep and vitals */
   function health(rows, today) {
     const days = rows.filter((r) => r.Kind === 'day').sort((a, b) => a.When.localeCompare(b.When));
     const pick = (col) => days.filter((r) => r[col] != null).map((r) => ({day: r.When, y: r[col]}));
@@ -73,26 +73,11 @@ const Model = (() => {
       breath: pick('Breathing rate'), oxygen: pick('Blood oxygen (%)'), skin: pick('Skin temperature (C)').map((p) => ({day: p.day, y: p.y * 9 / 5 + 32})),
       steps, stepsToday: (steps.find((s) => s.day === today) || {y: 0}).y, stepsUsual: mean(before.slice(-28).map((s) => s.y)),
       weight: body('Weight (lb)'), fat: body('Body fat (%)'), lean: body('Lean mass (lb)'),
-      sleep, rhr, hrv, recovery: recovery(hrv, rhr, sleep),
+      sleep, rhr, hrv,
       active: rows.filter((r) => r.Kind === 'workout' && r['Average heart rate'] != null).map((r) => ({day: r.When, y: r['Average heart rate'], type: r.Type || ''})).sort((a, b) => a.day.localeCompare(b.day)),
       runs: rows.filter((r) => r.Kind === 'workout' && /RUN/i.test(r.Type || '')).map((r) => ({when: r.When, miles: r['Distance (mi)'], minutes: r.Minutes,
         pace: r['Pace (min/mi)'], heart: r['Average heart rate']})).sort((a, b) => b.when.localeCompare(a.when)),
     };
-  }
-
-  /* Our own 0 to 100 estimate for a morning, not Whoop's: heart rate variability (half) and resting heart rate (a quarter), each against
-     the 30 days before it, and sleep out of 8 hours (a quarter). 50 is a usual morning for the heart parts. It needs 7 earlier mornings. */
-  function recovery(hrv, rhr, sleep) {
-    const against = (pts, p, good) => {
-      const old = pts.filter((q) => q.day < p.day && q.day >= shift(p.day, -30)).map((q) => q.y); if (old.length < 7) return null;
-      const m = mean(old), sd = Math.max(Math.sqrt(mean(old.map((y) => (y - m) ** 2))), m * .03);
-      return Math.max(0, Math.min(100, 50 + good * 25 * (p.y - m) / sd));
-    };
-    return hrv.map((p) => {
-      const r = rhr.find((q) => q.day === p.day), s = sleep.find((q) => q.day === p.day), a = against(hrv, p, 1), b = r ? against(rhr, r, -1) : null;
-      if (a == null || b == null || !s) return null;
-      return {day: p.day, y: Math.round(a * .5 + b * .25 + Math.min(1, s.y / 8) * 25)};
-    }).filter(Boolean);
   }
 
   /* Everything from Hevy. Warm-up sets never count. */
@@ -198,12 +183,12 @@ const Model = (() => {
     const last = (pts) => pts && pts.length ? pts[pts.length - 1] : null, y = (pts) => last(pts) ? last(pts).y : null, fresh = (pts) => last(pts) && last(pts).day === today ? last(pts).y : null, // never an earlier day's as if it were today's
       from = (pts) => last(pts) && last(pts).day.slice(0, 10) !== today ? last(pts).day.slice(0, 10) : null;
     const slept = H ? fresh(H.sleep) : null, minutes = slept == null ? 0 : Math.round(slept * 60);
-    return {recovery: H ? fresh(H.recovery) : null, sleep: slept == null ? null : Math.floor(minutes / 60) + ':' + String(minutes % 60).padStart(2, '0'),
+    return {hrv: H ? fresh(H.hrv) : null, sleep: slept == null ? null : Math.floor(minutes / 60) + ':' + String(minutes % 60).padStart(2, '0'),
       strength: G && G.move != null ? G.move * 100 : null, up: G ? G.up : 0, flat: G ? G.flat : 0, down: G ? G.down : 0, sets: G ? G.sets7 : null, usual: G ? G.setsUsual : null,
       muscles: G ? G.muscles.filter((m) => m.move != null).map((m) => ({name: m.name, move: m.move * 100, trend: m.trend})) : [], weight: H ? y(H.weight) : null, fat: H ? y(H.fat) : null, resting: H ? y(H.rhr) : null,
       day: today, weighed: H ? from(H.weight) : null, fatDay: H ? from(H.fat) : null, rested: H ? from(H.rhr) : null}; // the day of a reading that isn't today's
   }
 
-  return {beats, table, workouts, health, summary, lifting, dayOf, at, shift, mean, one, monday, musclesOf, sharesOf, recovery, DAY};
+  return {beats, table, workouts, health, summary, lifting, dayOf, at, shift, mean, one, monday, musclesOf, sharesOf, DAY};
 })();
 if (typeof module !== 'undefined') module.exports = Model;

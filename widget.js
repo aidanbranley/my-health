@@ -41,7 +41,7 @@ module.exports = async (link, Model, folder) => {
     return d.getImage();
   }
   const RINGS = {
-    recovery: (s) => ['Recovery', s.recovery == null ? null : String(Math.round(s.recovery)), '%', s.recovery == null ? [] : [[s.recovery / 100, hex(s.recovery >= 67 ? '62df45' : s.recovery >= 34 ? 'ffb236' : 'ff5148')]]],
+    hrv: (s) => ['HRV', s.hrv == null ? null : String(Math.round(s.hrv)), ' ms', s.hrv == null ? [] : [[1, blue]]],
     strength: (s) => { const all = Math.max(1, s.up + s.flat + s.down); return ['Strength', s.strength == null ? null : signed(s.strength), '%', ['up', 'flat', 'down'].filter((t) => s[t]).map((t) => [s[t] / all, TREND[t]])]; },
     sleep: (s) => { const [hours, minutes] = s.sleep.split(':').map(Number); return ['Sleep', s.sleep, '', [[Math.min(1, (hours + minutes / 60) / 8), hex('86abc5')]]]; },
     sets: (s) => ['Weekly sets', s.sets == null ? null : String(s.sets), '', s.sets && s.usual ? [[Math.min(1, s.sets / s.usual / 1.5), blue]] : [], s.usual ? 1 / 1.5 : null],
@@ -55,7 +55,7 @@ module.exports = async (link, Model, folder) => {
   }
   function rings(w, s, wide) {
     const row = w.addStack(), size = Math.min(100, Math.floor((wide - 28) / 3));
-    put(row, 'recovery', s, size); row.addSpacer(); put(row, 'strength', s, size); row.addSpacer(); put(row, s.sleep ? 'sleep' : 'sets', s, size);
+    put(row, 'hrv', s, size); row.addSpacer(); put(row, 'strength', s, size); row.addSpacer(); put(row, s.sleep ? 'sleep' : 'sets', s, size);
   }
   function muscle(w, m, wide) {
     const row = w.addStack(), long = wide - 84 - 44, d = new DrawContext(), half = long / 2, part = Math.min(1, Math.abs(m.move) / 20) * half; row.centerAlignContent();
@@ -87,17 +87,17 @@ module.exports = async (link, Model, folder) => {
     if (family === 'accessoryInline') { w.addText('Strength ' + strength); return w; }
     if (family === 'accessoryCircular') {
       w.addAccessoryWidgetBackground = true;
-      for (const [words, size] of [[s.recovery == null ? strength : Math.round(s.recovery) + '%', 17], [s.recovery == null ? 'STR' : 'REC', 9]]) { const t = w.addText(words); t.font = Font.boldSystemFont(size); t.centerAlignText(); t.lineLimit = 1; t.minimumScaleFactor = .6; }
+      for (const [words, size] of [[s.hrv == null ? strength : String(Math.round(s.hrv)), 17], [s.hrv == null ? 'STR' : 'HRV', 9]]) { const t = w.addText(words); t.font = Font.boldSystemFont(size); t.centerAlignText(); t.lineLimit = 1; t.minimumScaleFactor = .6; }
       return w;
     }
     if (family === 'accessoryRectangular') {
-      [s.recovery == null ? null : ['Recovery', Math.round(s.recovery) + '%'], s.sleep && ['Sleep', s.sleep], ['Strength', strength], ['Weekly sets', s.sets == null ? '–' : String(s.sets)], s.weight && !s.weighed && ['Weight', Model.one(s.weight) + ' lb']].filter(Boolean).slice(0, 3).forEach(([name, value]) => {
+      [s.hrv == null ? null : ['HRV', Math.round(s.hrv) + ' ms'], s.sleep && ['Sleep', s.sleep], ['Strength', strength], ['Weekly sets', s.sets == null ? '–' : String(s.sets)], s.weight && !s.weighed && ['Weight', Model.one(s.weight) + ' lb']].filter(Boolean).slice(0, 3).forEach(([name, value]) => {
         const row = w.addStack(), a = row.addText(name); a.font = Font.mediumSystemFont(13); row.addSpacer(); const b = row.addText(value); b.font = Font.boldSystemFont(13); });
       return w;
     }
     const ground = new LinearGradient(); ground.colors = [hex('2a363f'), hex('141a1e')]; ground.locations = [0, 1]; w.backgroundGradient = ground;
     w.setPadding(16, 16, 16, 16);
-    if (family === 'small') { const row = w.addStack(), size = Math.floor(Math.min(screen, 440) * .39 - 52); row.addSpacer(); put(row, s.recovery == null ? 'strength' : 'recovery', s, size); row.addSpacer(); return w; }
+    if (family === 'small') { const row = w.addStack(), size = Math.floor(Math.min(screen, 440) * .39 - 52); row.addSpacer(); put(row, s.hrv == null ? 'strength' : 'hrv', s, size); row.addSpacer(); return w; }
     rings(w, s, wide);
     if (family === 'medium') return w;
     w.addSpacer(12);

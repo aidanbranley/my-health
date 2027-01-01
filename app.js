@@ -131,7 +131,6 @@ const tri = (a) => h('span', {class: 'tri ' + (a ? a.tone : ''), 'aria-label': !
 const fact = (pic, name, value, unit, {cmp, usual, go, sub} = {}) => h(go ? 'button' : 'div', {type: go && 'button', class: 'fact', onclick: go && (() => open(go))}, icon(pic), h('span', {class: 'cap'}, name, sub ? h('span', {class: 'sub'}, sub) : null),
   h('span', {class: 'num'}, value, unit ? h('small', null, unit === '%' ? '%' : ' ' + unit) : null, usual ? h('em', null, usual) : null), cmp ? tri(cmp) : null);
 const part = (title, note, ...kids) => h('div', {class: 'part'}, h('div', {class: 'title'}, h('h2', null, title), note ? h('span', {class: 'cap'}, note) : null), kids.flat());
-const tone = (share) => share >= .67 ? 'var(--green)' : share >= .34 ? 'var(--amber)' : 'var(--red)';
 const COLOR = {up: 'var(--mint)', flat: '#93a1aa', down: 'var(--amber)', new: '#93a1aa'};
 const sign = (v, unit) => { const n = Math.abs(Math.round(v)); return (n && v > 0 ? '+' : n && v < 0 ? '−' : '') + n + (unit || ''); };
 const pct = (move) => sign(move * 100, '%');
@@ -140,7 +139,7 @@ const NO_LIFTS = 'Your lifts will show here once Hevy is connected. In your Shee
 const empty = (which) => h('div', {class: 'card'}, h('p', {class: 'none'}, which === 'gym' ? NO_LIFTS : state.busy ? 'Loading.' : 'Nothing here yet.'));
 /* The rings, shared by Overview and each detail screen. The training and steps rings run to 1.5 times the usual amount. */
 const RINGS = {
-  recovery: (H, go) => { const p = H.recovery[H.recovery.length - 1]; return ring({name: 'Recovery', value: String(p.y), unit: '%', part: p.y / 100, color: tone(p.y / 100), go}); },
+  hrv: (H, go) => ring({name: 'HRV', value: int(H.hrv[H.hrv.length - 1].y), unit: 'ms', part: 1, color: 'var(--blue)', go}), // the reading itself, so the circle is always whole
   sleep: (H, go) => { const n = H.sleep[H.sleep.length - 1]; return ring({name: go ? 'Sleep' : 'Sleep of 8h', value: hours(n.y).replace('h ', ':').replace('m', ''), part: n.y / 8, color: 'var(--slate)', go}); },
   strength: (G, go) => ring({name: 'Strength', value: G.move == null ? null : sign(G.move * 100), unit: '%', slices: [[G.up, COLOR.up], [G.flat, COLOR.flat], [G.down, COLOR.down]], go}),
   training: (G, go) => ring({name: 'Weekly sets', value: String(G.sets7), part: G.setsUsual ? G.sets7 / G.setsUsual / 1.5 : 0, mark: G.setsUsual ? 1 / 1.5 : null, color: 'var(--blue)', go}),
@@ -169,20 +168,20 @@ const openMuscle = (name) => { state.by = 'muscles'; state.muscle = name; open('
 function today() {
   const H = state.health, G = state.gym, el = $('view-today');
   if (!H && !G) return el.replaceChildren(empty('health'));
-  /* Always three. Recovery keeps its place from day one, and Training steps aside once there is sleep to show. */
-  const rings = [H && fresh(H.recovery) ? RINGS.recovery(H, 'sleep') : ring({name: 'Recovery', value: null, go: 'sleep'}), H && H.sleep.length > 0 && (fresh(H.sleep) ? RINGS.sleep(H, 'sleep') : ring({name: 'Sleep', value: null, go: 'sleep'})), G && RINGS.strength(G, 'strength')].filter(Boolean);
+  /* Always three. Heart rate variability keeps its place from day one, and Training steps aside once there is sleep to show. */
+  const rings = [H && fresh(H.hrv) ? RINGS.hrv(H, 'sleep') : ring({name: 'HRV', value: null, go: 'sleep'}), H && H.sleep.length > 0 && (fresh(H.sleep) ? RINGS.sleep(H, 'sleep') : ring({name: 'Sleep', value: null, go: 'sleep'})), G && RINGS.strength(G, 'strength')].filter(Boolean);
   if (G && rings.length < 3) rings.push(RINGS.training(G, 'volume'));
   const rows = [], dec = (v) => String(one(v)), add = (pic, name, pts, fmt, unit, go, want, wait) => { if (!pts.length) { if (wait) rows.push(fact(pic, name, '–', '', {go, usual: wait})); return; }
     const cmp = against(pts, want); rows.push(fact(pic, name, fmt(cmp.last.y), unit, {cmp, go, sub: cmp.last.day.slice(0, 10) !== state.day ? nice(cmp.last.day) : null, usual: cmp.usual == null ? null : fmt(cmp.usual)})); };
   if (H) {
-    add('bolt', 'Recovery', H.recovery, int, '%', 'sleep', 1, 'After about 8 nights'); add('moon', 'Sleep', H.sleep, hours, '', 'sleep', 1, 'Needs Fitbit Air');
+    add('pulse', 'Heart rate variability', H.hrv, int, 'ms', 'sleep', 1, 'Needs Fitbit Air'); add('moon', 'Sleep', H.sleep, hours, '', 'sleep', 1, 'Needs Fitbit Air');
     add('scale', 'Weight', H.weight, dec, 'lb', 'body', 0); add('drop', 'Body fat', H.fat, dec, '%', 'body', 0);
     add('up', 'Lean mass', H.lean, dec, 'lb', 'body', 0);
-    add('heart', 'Resting heart rate', H.rhr, int, 'bpm', 'sleep', -1, 'Needs Fitbit Air'); add('pulse', 'Active heart rate', H.active, int, 'bpm', 'strength', 0, 'No workouts yet');
+    add('heart', 'Resting heart rate', H.rhr, int, 'bpm', 'sleep', -1, 'Needs Fitbit Air'); add('bolt', 'Active heart rate', H.active, int, 'bpm', 'strength', 0, 'No workouts yet');
   }
   const graphs = [], graph = (title, pic, go, body, note) => graphs.push(h('div', {class: 'card'}, h('button', {type: 'button', class: 'to', onclick: () => open(go)}, icon(pic), h('h2', null, title), h('span', {class: 'more', 'aria-hidden': 'true'}, '›')), body, note ? h('p', {class: 'soft each'}, note) : null));
   const seven = (pts, say) => lastWeek().map((day) => { const p = pts.find((q) => q.day === day); return {day, y: p ? p.y : null, lines: p ? [say(p.y), nice(day)] : null}; });
-  if (H && H.recovery.length) graph('Recovery', 'bolt', 'sleep', chart(seven(H.recovery, (y) => y + '%'), {color: 'var(--green)', label: 'Recovery on each of the last 7 days', short: true}));
+  if (H && H.hrv.length) graph('Heart rate variability', 'pulse', 'sleep', chart(seven(H.hrv, (y) => int(y) + ' ms'), {color: 'var(--blue)', fmt: int, label: 'Heart rate variability on each of the last 7 days', short: true}));
   if (H && H.sleep.length) graph('Sleep', 'moon', 'sleep', chart(seven(H.sleep, hours), {bars: true, color: 'var(--slate)', fmt: dec, axis: (v) => v + 'h', label: 'Sleep on each of the last 7 nights', short: true}));
   if (G) graph('Strength', 'up', 'strength', level(G.line.slice(-12), 'Overall', {short: true}), 'All lifts together. ' + LINE);
   if (H && H.weight.length) graph('Weight', 'scale', 'body', chart(H.weight.slice(-10).map((p) => ({...p, lines: [dec(p.y) + ' lb', nice(p.day)]})), {color: 'var(--slate)', fmt: dec, label: 'Your latest weigh-ins', short: true}), H.weight.length > 10 ? 'Your last 10 weigh-ins.' : null);
@@ -277,23 +276,22 @@ function bodyView() {
   const H = state.health, el = $('view-body'); if (!H) return el.replaceChildren(empty('health'));
   el.replaceChildren(measure('Weight', H.weight, 'lb', {main: true}), h('div', {class: 'two'}, measure('Body fat', H.fat, '%'), measure('Lean mass', H.lean, 'lb')));
 }
-/* Sleep: last night, how good it was, then recovery, vitals and the trends. All from the Fitbit Air. */
+/* Sleep: last night, how good it was, then vitals and the trends. All from the Fitbit Air. */
 function sleep() {
   const H = state.health, el = $('view-sleep'); if (!H) return el.replaceChildren(empty('health'));
   const resting = measure('Resting heart rate', H.rhr, 'bpm', {fmt: int, color: 'var(--red)', first: WAIT});
   if (!H.sleep.length && !H.hrv.length) return el.replaceChildren(h('div', {class: 'hero'}, ring({name: 'Sleep', value: null}), part('Waiting for your Fitbit Air', null,
-    fact('moon', 'Sleep', '', '', {sub: 'After your first night with it on'}), fact('pulse', 'Heart rate variability', '', '', {sub: 'After your first night with it on'}), fact('bolt', 'Recovery', '', '', {sub: 'After about 8 nights, so it knows your usual'}))), resting);
+    fact('moon', 'Sleep', '', '', {sub: 'After your first night with it on'}), fact('pulse', 'Heart rate variability', '', '', {sub: 'After your first night with it on'}))), resting);
   const last = H.sleep.length ? H.sleep[H.sleep.length - 1] : null, n = last && H.nights.find((x) => x.day === last.day), tenth = (v) => v.toFixed(1);
   const row = (pic, name, pts, fmt, unit, want) => { const c = against(pts, want); return c && fact(pic, name, fmt(c.last.y), unit, {cmp: c, usual: c.usual == null ? '–' : fmt(c.usual), sub: c.last.day !== state.day ? nice(c.last.day) : null}); };
   const when = last && (last.day === state.day ? 'Last night' : nice(last.day));
-  const vitals = part('Recovery and vitals', 'vs. 30-day average', H.recovery.length ? row('bolt', 'Recovery', H.recovery, int, '%', 1) : fact('bolt', 'Recovery', '–', '', {sub: 'After about 8 nights'}),
+  const vitals = part('Vitals', 'vs. 30-day average',
     row('pulse', 'Heart rate variability', H.hrv, int, 'ms', 1), row('heart', 'Resting heart rate', H.rhr, int, 'bpm', -1), row('wind', 'Breathing rate', H.breath, tenth, '/min', 0), row('drop', 'Blood oxygen', H.oxygen, int, '%', 0), row('temp', 'Skin temperature', H.skin, tenth, '°F', 0));
   el.replaceChildren(...[
     h('div', {class: 'hero'}, last ? RINGS.sleep(H) : ring({name: 'Sleep', value: null}), n ? part(when, `${spell(n.minutes)} in bed`, stageChart(n)) : part(when || 'Sleep', null, h('p', {class: 'none'}, 'No sleep stages for this night.'))),
     h('div', {class: 'two'}, n ? quality(n) : null, vitals),
     h('div', {class: 'two'}, measure('Sleep each night', H.sleep, '', {bars: true, fmt: hours, first: 'Nothing yet.'}), stagesOverTime(H),
-      schedule(H), H.recovery.length ? measure('Recovery', H.recovery, '%', {fmt: int, color: 'var(--green)'}) : null, measure('Heart rate variability', H.hrv, 'ms', {fmt: int, first: 'Nothing yet.'}), resting),
-    H.recovery.length ? h('p', {class: 'soft'}, 'Recovery is our own estimate: half heart rate variability, a quarter resting heart rate, a quarter sleep.') : null].filter(Boolean));
+      schedule(H), measure('Heart rate variability', H.hrv, 'ms', {fmt: int, color: 'var(--blue)', first: 'Nothing yet.'}), resting)].filter(Boolean));
 }
 
 /* Heart rate over a day or a workout, colored by zone, with a dotted line where each zone starts. from and to are minutes since midnight. */
