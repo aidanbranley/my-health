@@ -71,9 +71,8 @@ module.exports = async (link, Model, folder) => {
     const line = (box, wide, high) => { const r = box.addStack(); r.size = new Size(wide, high); r.centerAlignContent(); return r; };
     const a = row.addStack(); a.layoutVertically();
     const head = line(a, left, 12); say(head, 'SLEEP', Font.boldSystemFont(10), soft); head.addSpacer(); if (n) say(head, clock(n.start) + ' – ' + clock(n.start + n.minutes), Font.mediumSystemFont(10), soft);
+    const big = line(a, left, 41); say(big, s.sleep ? slept(s) : 'No data yet', narrow(s.sleep ? 30 : 20), s.sleep ? white : soft); big.addSpacer();
     a.addSpacer(2);
-    const big = line(a, left, 34); say(big, s.sleep ? slept(s) : 'No data yet', narrow(s.sleep ? 30 : 20), s.sleep ? white : soft); big.addSpacer();
-    a.addSpacer(5);
     const chart = a.addStack(), lane = left - 37 - 45, bar = tall - 5.5, d = canvas(lane, tall * 4), top = (i) => i * tall + 2.5, x = (m) => m / n.minutes * lane;
     const side = (wide, fill) => { const col = chart.addStack(); col.layoutVertically(); NIGHT.forEach((stage) => fill(line(col, wide, tall), stage)); };
     side(37, (r, [, name]) => { say(r, name, Font.mediumSystemFont(10.5), soft); r.addSpacer(); });
@@ -87,16 +86,18 @@ module.exports = async (link, Model, folder) => {
     side(45, (r, [k]) => { r.addSpacer(); say(r, n ? Model.spell(s.stages[k]) : '–', Font.boldSystemFont(11), n ? white : soft); });
     row.addSpacer(20);
     const b = row.addStack(); b.layoutVertically();
-    const recovery = line(b, right, 12); say(recovery, 'RECOVERY', Font.boldSystemFont(10), soft); recovery.addSpacer(); b.addSpacer(2);
+    const recovery = line(b, right, 12); say(recovery, 'RECOVERY', Font.boldSystemFont(10), soft); recovery.addSpacer();
+    /* The big number is today's, the small one at its top right the average of the 30 days before */
     const pair = b.addStack(), vital = (name, now, usual) => {
-      const wide = Math.floor(right / 2), box = pair.addStack(), part = (high, text, font, color) => { const r = line(box, wide, high); say(r, text, font, color); r.addSpacer(); }; box.layoutVertically();
-      part(25, now == null ? '–' : String(Math.round(now)), narrow(24), now == null ? soft : white); part(12, name, Font.mediumSystemFont(10), soft); box.addSpacer(3);
-      const r = line(box, wide, 14), pill = r.addStack(); r.addSpacer(); pill.backgroundColor = hex('ffffff', .1); pill.cornerRadius = 7; pill.setPadding(1, 6, 1, 6); say(pill, 'avg ' + (usual == null ? '–' : Math.round(usual)), Font.semiboldSystemFont(9), white);
+      const box = pair.addStack(), wide = Math.floor(right / 2), top = box.addStack(); box.layoutVertically(); top.size = new Size(wide, 33); top.topAlignContent();
+      say(top, now == null ? '–' : String(Math.round(now)), narrow(24), now == null ? soft : white);
+      if (usual != null) { top.addSpacer(3); const small = top.addStack(); small.layoutVertically(); small.addSpacer(4); say(small, String(Math.round(usual)), Font.semiboldSystemFont(10.5), soft); }
+      top.addSpacer(); const r = line(box, wide, 12); say(r, name, Font.mediumSystemFont(10), soft); r.addSpacer();
     };
     vital('HRV', s.hrv, s.hrvUsual); vital('Resting HR', s.rested ? null : s.resting, s.restingUsual);
-    b.addSpacer(screen < 390 ? 6 : 9);
-    const strength = line(b, right, 12); say(strength, 'STRENGTH', Font.boldSystemFont(10), soft); strength.addSpacer(); b.addSpacer(2);
-    const now = s.strength == null ? null : Math.round(s.strength), sum = line(b, right, 30); say(sum, now == null ? 'No data yet' : now ? (now > 0 ? 'Up ' : 'Down ') + Math.abs(now) + '%' : 'No change', narrow(now ? 26 : 19), now == null ? soft : TREND[now > 1 ? 'up' : now < -1 ? 'down' : 'flat']); sum.addSpacer();
+    b.addSpacer(screen < 390 ? 9 : 14);
+    const strength = line(b, right, 12); say(strength, 'STRENGTH', Font.boldSystemFont(10), soft); strength.addSpacer();
+    const sum = line(b, right, 41); say(sum, s.strength == null ? 'No data yet' : signed(s.strength) + '%', narrow(s.strength == null ? 19 : 30), s.strength == null ? soft : TREND[Math.round(s.strength) > 1 ? 'up' : Math.round(s.strength) < -1 ? 'down' : 'flat']); sum.addSpacer();
   }
 
   function muscle(w, m, wide) {
