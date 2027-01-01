@@ -57,32 +57,32 @@ module.exports = async (link, Model, folder) => {
     const row = w.addStack(), size = Math.min(100, Math.floor((wide - 28) / 3));
     put(row, 'hrv', s, size); row.addSpacer(); put(row, 'strength', s, size); row.addSpacer(); put(row, s.sleep ? 'sleep' : 'sets', s, size);
   }
-  /* The wide widget: three columns, each a circle with the readings behind it. Only today's: what hasn't arrived is a dash. */
-  const STAGES = [['Deep', 'D', hex('9068d0')], ['REM', 'R', hex('c4e8fb')], ['Light', 'L', hex('93b5fa')], ['Awake', 'A', hex('f29db9')]];
-  function column(row, [name, value, unit, parts, mark], lines, long, size, tall) {
-    const box = row.addStack(); box.layoutVertically();
-    const middle = (add) => { const line = box.addStack(); line.size = new Size(long, 0); line.addSpacer(); add(line); line.addSpacer(); };
-    middle((line) => { const image = line.addImage(ring(size, value, unit, parts, mark)); image.imageSize = new Size(size, size); });
-    box.addSpacer(3);
-    middle((line) => { const t = line.addText(name.toUpperCase()); t.font = Font.boldSystemFont(9); t.textColor = white; t.lineLimit = 1; });
-    box.addSpacer(3);
-    lines.forEach(([words, number, color]) => {
-      const line = box.addStack(); line.size = new Size(long, tall); line.centerAlignContent();
-      const a = line.addText(words); a.font = Font.mediumSystemFont(tall === 13 ? 10 : long < 100 ? 10.5 : 11); a.textColor = soft; a.lineLimit = 1; a.minimumScaleFactor = .8;
-      line.addSpacer();
-      const b = line.addText(number == null ? '–' : number); b.font = Font.boldSystemFont(tall === 13 ? 10 : long < 100 ? 10.5 : 11); b.textColor = number == null ? soft : color || white; b.lineLimit = 1; b.minimumScaleFactor = .8;
+  /* The wide widget: three circles, each with the two readings that say the most about it. Only today's: what hasn't arrived is a dash. */
+  const STAGES = [['D', hex('a67de6')], ['R', hex('c4e8fb')], ['L', hex('5f7fb8')], ['A', hex('ffffff', .3)]], [deep, rem] = STAGES.map(([, color]) => color);
+  function column(row, [name, value, unit, parts, mark], pair, long, size) {
+    const box = row.addStack(), half = Math.floor((long - 5) / 2); box.layoutVertically();
+    const middle = (stack, width, add) => { const line = stack.addStack(); line.size = new Size(width, 0); line.addSpacer(); add(line); line.addSpacer(); };
+    const words = (line, text, font, color) => { const t = line.addText(text); t.font = font; t.textColor = color; t.lineLimit = 1; t.minimumScaleFactor = .8; };
+    middle(box, long, (line) => { const image = line.addImage(ring(size, value, unit, parts, mark)); image.imageSize = new Size(size, size); });
+    box.addSpacer(5);
+    middle(box, long, (line) => words(line, name.toUpperCase(), Font.boldSystemFont(10), white));
+    box.addSpacer(8);
+    const both = box.addStack();
+    pair.forEach(([label, number, color], i) => {
+      if (i) both.addSpacer(5);
+      const one = both.addStack(); one.layoutVertically();
+      middle(one, half, (line) => words(line, number == null ? '–' : number, narrow(16), number == null ? soft : color || white));
+      middle(one, half, (line) => words(line, label, Font.mediumSystemFont(9), soft));
     });
   }
   function three(w, s, screen) {
-    const long = Math.floor((Math.min(screen, 440) * .86 - 28 - 32) / 3), size = screen < 390 ? 50 : screen < 420 ? 54 : 60, tall = screen < 390 ? 13 : 14, row = w.addStack(), n = s.stages, bed = n && STAGES.reduce((sum, [, k]) => sum + n[k], 0);
-    const time = (m) => m < 60 ? Math.round(m) + 'm' : Math.floor(Math.round(m) / 60) + 'h ' + String(Math.round(m) % 60).padStart(2, '0') + 'm';
-    const ms = s.muscles, picked = ms.length > 3 ? [ms[0], ms[1], ms[ms.length - 1]] : ms; // the two that gained most and the one that gained least
-    column(row, RINGS.hrv(s), [['Resting', s.resting == null || s.rested ? null : Math.round(s.resting) + ' bpm'], ['Breathing', s.breath == null ? null : s.breath.toFixed(1)],
-      ['Oxygen', s.oxygen == null ? null : Math.round(s.oxygen) + '%'], ['Skin', s.skin == null ? null : s.skin.toFixed(1) + '°F']], long, size, tall);
+    const long = Math.floor((Math.min(screen, 440) * .86 - 20 - 30) / 3), size = screen < 390 ? 60 : screen < 420 ? 66 : 74, row = w.addStack(), n = s.stages, bed = n && STAGES.reduce((sum, [k]) => sum + n[k], 0);
+    const time = (m) => Math.floor(Math.round(m) / 60) + ':' + String(Math.round(m) % 60).padStart(2, '0'), ms = s.muscles, ends = ms.length > 1 ? [ms[0], ms[ms.length - 1]] : ms; // the muscle that gained most and the one that gained least
+    column(row, RINGS.hrv(s), [['Resting HR', s.resting == null || s.rested ? null : String(Math.round(s.resting))], ['Breaths', s.breath == null ? null : s.breath.toFixed(1)]], long, size);
     row.addSpacer();
-    column(row, !s.sleep ? ['Sleep', null, '', []] : n ? ['Sleep', s.sleep, '', STAGES.map(([, k, color]) => [n[k] / bed, color])] : RINGS.sleep(s), STAGES.map(([name, k, color]) => [name, n ? time(n[k]) : null, k === 'D' ? hex('b08ae8') : color]), long, size, tall);
+    column(row, !s.sleep ? ['Sleep', null, '', []] : n ? ['Sleep', s.sleep, '', STAGES.map(([k, color]) => [n[k] / bed, color])] : RINGS.sleep(s), [['Deep', n ? time(n.D) : null, deep], ['REM', n ? time(n.R) : null, rem]], long, size);
     row.addSpacer();
-    column(row, RINGS.strength(s), [...picked.map((m) => [m.name, signed(m.move) + '%', TREND[m.trend]]), ['Weekly sets', s.sets == null ? null : String(s.sets)]], long, size, tall);
+    column(row, RINGS.strength(s), ends.map((m) => [m.name, signed(m.move) + '%', TREND[m.trend]]), long, size);
   }
   function muscle(w, m, wide) {
     const row = w.addStack(), long = wide - 84 - 44, d = new DrawContext(), half = long / 2, part = Math.min(1, Math.abs(m.move) / 20) * half; row.centerAlignContent();
@@ -125,7 +125,7 @@ module.exports = async (link, Model, folder) => {
     const ground = new LinearGradient(); ground.colors = [hex('2a363f'), hex('141a1e')]; ground.locations = [0, 1]; w.backgroundGradient = ground;
     w.setPadding(16, 16, 16, 16);
     if (family === 'small') { const row = w.addStack(), size = Math.floor(Math.min(screen, 440) * .39 - 52); row.addSpacer(); put(row, s.hrv == null ? 'strength' : 'hrv', s, size); row.addSpacer(); return w; }
-    if (family === 'medium') { w.setPadding(12, 14, 12, 14); three(w, s, screen); return w; }
+    if (family === 'medium') { w.setPadding(10, 10, 10, 10); three(w, s, screen); return w; }
     rings(w, s, wide);
     w.addSpacer(12);
     s.muscles.slice(0, screen < 390 ? 7 : 9).forEach((m) => muscle(w, m, wide));
