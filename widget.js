@@ -91,7 +91,7 @@ module.exports = async (link, Model, folder) => {
     const pair = b.addStack(), vital = (name, now, usual) => {
       const box = pair.addStack(), wide = Math.floor(right / 2), top = box.addStack(); box.layoutVertically(); top.size = new Size(wide, 33); top.topAlignContent();
       say(top, now == null ? '–' : String(Math.round(now)), narrow(24), now == null ? soft : white);
-      if (usual != null) { top.addSpacer(3); const small = top.addStack(); small.layoutVertically(); small.addSpacer(4); say(small, String(Math.round(usual)), Font.semiboldSystemFont(10.5), soft); }
+      if (usual != null) { top.addSpacer(3); const small = top.addStack(); small.layoutVertically(); small.addSpacer(5); say(small, String(Math.round(usual)), Font.semiboldSystemFont(8), soft); }
       top.addSpacer(); const r = line(box, wide, 12); say(r, name, Font.mediumSystemFont(10), soft); r.addSpacer();
     };
     vital('HRV', s.hrv, s.hrvUsual); vital('Resting HR', s.rested ? null : s.resting, s.restingUsual);
