@@ -189,13 +189,22 @@ const Model = (() => {
     };
   }
 
+  /* The scale over the last 2 weeks. The change is the average of the newest 3 weigh-ins against the average of the oldest 3 in those 2 weeks (fewer while there
+     are fewer), so one odd morning doesn't decide it. Weight changes in percent. Body fat is already a percentage, so it changes in points. */
+  function scale(H, today) {
+    const weeks = (pts) => pts.filter((p) => p.day.slice(0, 10) > shift(today, -14)), last = (pts) => pts.length ? pts[pts.length - 1] : null;
+    const side = (pts, change) => { const on = weeks(pts), k = Math.min(3, on.length >> 1); return {now: last(pts) ? last(pts).y : null, points: on, since: on.length ? on[0].day.slice(0, 10) : null,
+      move: k < 2 ? null : change(mean(on.slice(-k).map((p) => p.y)), mean(on.slice(0, k).map((p) => p.y)))}; };
+    const at = last(H.weight); return at ? {at: at.day, weight: side(H.weight, (a, b) => (a / b - 1) * 100), fat: side(H.fat, (a, b) => a - b)} : null;
+  }
+
   /* The few numbers the widgets show, on the Mac and on the iPhone */
   function summary(H, G, today) {
     const last = (pts) => pts && pts.length ? pts[pts.length - 1] : null, y = (pts) => last(pts) ? last(pts).y : null, fresh = (pts) => last(pts) && last(pts).day === today ? last(pts).y : null, // never an earlier day's as if it were today's
       from = (pts) => last(pts) && last(pts).day.slice(0, 10) !== today ? last(pts).day.slice(0, 10) : null;
     const lastNight = H && H.nights ? H.nights.find((n) => n.day === today) : null, slept = H ? fresh(H.sleep) : null, minutes = slept == null ? 0 : Math.round(slept * 60);
     const month = (pts) => pts.filter((p) => p.day >= shift(today, -30) && p.day <= today), usual = (pts) => mean(month(pts).filter((p) => p.day < today).map((p) => p.y));
-    return {night: lastNight ? {start: +lastNight.start.slice(11, 13) * 60 + +lastNight.start.slice(14, 16), minutes: lastNight.minutes, stages: lastNight.stages} : null,
+    return {scale: H && H.weight ? scale(H, today) : null, night: lastNight ? {start: +lastNight.start.slice(11, 13) * 60 + +lastNight.start.slice(14, 16), minutes: lastNight.minutes, stages: lastNight.stages} : null,
       hrvUsual: H ? usual(H.hrv) : null, restingUsual: H ? usual(H.rhr) : null, // the last 30 days
       hrv: H ? fresh(H.hrv) : null, stages: lastNight ? lastNight.total : null, breath: H ? fresh(H.breath) : null, oxygen: H ? fresh(H.oxygen) : null, skin: H ? fresh(H.skin) : null, sleep: slept == null ? null : Math.floor(minutes / 60) + ':' + String(minutes % 60).padStart(2, '0'),
       strength: G && G.move != null ? G.move * 100 : null, up: G ? G.up : 0, flat: G ? G.flat : 0, down: G ? G.down : 0, sets: G ? G.sets7 : null, usual: G ? G.setsUsual : null,
@@ -203,6 +212,6 @@ const Model = (() => {
       day: today, weighed: H ? from(H.weight) : null, fatDay: H ? from(H.fat) : null, rested: H ? from(H.rhr) : null}; // the day of a reading that isn't today's
   }
 
-  return {linked, spell, beats, table, workouts, health, summary, lifting, dayOf, at, shift, mean, one, monday, musclesOf, sharesOf, DAY};
+  return {scale, linked, spell, beats, table, workouts, health, summary, lifting, dayOf, at, shift, mean, one, monday, musclesOf, sharesOf, DAY};
 })();
 if (typeof module !== 'undefined') module.exports = Model;
