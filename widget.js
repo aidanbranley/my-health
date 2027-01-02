@@ -12,7 +12,7 @@ module.exports = async (link, Model, folder) => {
     let old = null;
     try { old = JSON.parse(fm.readString(saved)); } catch (e) { /* the first time */ }
     const today = Model.dayOf(new Date());
-    if (old && old.v === 4 && old.day === today && config.runsInWidget && Date.now() - old.at < 10 * 60000) return old.summary; // several widgets share one download
+    if (old && old.v === 5 && old.day === today && config.runsInWidget && Date.now() - old.at < 10 * 60000) return old.summary; // several widgets share one download
     try {
       const ask = new Request(`https://script.google.com/macros/s/${link.script}/exec`);
       ask.method = 'POST'; ask.timeoutInterval = 25; ask.headers = {'Content-Type': 'text/plain;charset=utf-8'}; ask.body = JSON.stringify({key: link.key});
@@ -21,7 +21,7 @@ module.exports = async (link, Model, folder) => {
       if (!answer.feed) throw new Error('No data');
       const health = Model.health(Model.table(answer.feed), today), gym = answer.lifts ? Model.lifting(Model.workouts(answer.lifts), today) : null;
       const summary = Model.summary(health, gym, today);
-      fm.writeString(saved, JSON.stringify({v: 4, at: Date.now(), day: today, summary}));
+      fm.writeString(saved, JSON.stringify({v: 5, at: Date.now(), day: today, summary}));
       return summary;
     } catch (e) { return old && old.day === today ? old.summary : old && old.summary.scale ? {old: true, scale: old.summary.scale} : null; } // offline: today's last numbers stay, an earlier day's don't
   }
@@ -126,25 +126,25 @@ module.exports = async (link, Model, folder) => {
     const line = (box, wide, high) => { const r = box.addStack(); r.size = new Size(wide, high); r.centerAlignContent(); return r; };
     const signed1 = (v) => { const n = Math.round(v * 10) / 10; return (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(n).toFixed(1); };
     const trend = (box, side, wide, high, color) => {
-      const d = canvas(wide, high), pts = side.points, ys = pts.map((p) => p.y), lo = Math.min(...ys), hi = Math.max(...ys), when = (p) => { const [h, m] = (p.day.slice(11) || '12:00').split(':').map(Number); return Model.at(p.day.slice(0, 10)).getTime() + (h * 60 + m) * 6e4; };
-      if (pts.length > 1) { const a = when(pts[0]), b = when(pts[pts.length - 1]), spot = (p) => new Point(4 + (when(p) - a) / (b - a || 1) * (wide - 8), 4 + (hi > lo ? (hi - p.y) / (hi - lo) : .5) * (high - 8)), path = new Path();
+      const d = canvas(wide, high), pts = side.points, {lo, hi} = side, when = (p) => { const [h, m] = (p.day.slice(11) || '12:00').split(':').map(Number); return Model.at(p.day.slice(0, 10)).getTime() + (h * 60 + m) * 6e4; };
+      if (pts.length > 1) { const a = when(pts[0]), b = when(pts[pts.length - 1]), end = pts[pts.length - 1], level = (p) => 5 + (hi - p.y) / (hi - lo) * (high - 10), spot = (p) => new Point(4 + (when(p) - a) / (b - a || 1) * (wide - 8), p === end ? Math.min(high - 5, Math.max(5, level(p))) : level(p)), path = new Path();
         pts.forEach((p, i) => i ? path.addLine(spot(p)) : path.move(spot(p))); d.addPath(path); d.setStrokeColor(color); d.setLineWidth(2); d.strokePath();
         pts.forEach((p, i) => { const c = spot(p), r = i === pts.length - 1 ? 3.5 : 1.75; d.setFillColor(i === pts.length - 1 ? white : color); d.fillEllipse(new Rect(c.x - r, c.y - r, 2 * r, 2 * r)); }); }
       show(box, d, wide, high);
     };
-    const number = (box, side, unit, wide, size) => { const r = line(box, wide, Math.ceil(size * 1.37)); say(r, side.now == null ? '–' : Model.one(side.now).toFixed(1), narrow(size), side.now == null ? soft : white); if (side.now != null) { r.addSpacer(3); say(r, unit, Font.semiboldSystemFont(size * .42), soft); } r.addSpacer(); return r; };
-    const change = (box, side, unit, wide) => { const r = line(box, wide, 14); if (side.move != null) { say(r, signed1(side.move) + unit, Font.boldSystemFont(11.5), white); } else say(r, 'No trend yet', Font.mediumSystemFont(10), soft); r.addSpacer(); };
+    /* The change sits at the top right of the number it belongs to, above the unit */
+    const number = (box, side, unit, sign, wide, size) => { const r = line(box, wide, Math.ceil(size * 1.37)); say(r, side.now == null ? '–' : Model.one(side.now).toFixed(1), narrow(size), side.now == null ? soft : white);
+      if (side.now != null) { r.addSpacer(5); const by = r.addStack(); by.layoutVertically(); say(by, side.move == null ? ' ' : signed1(side.move) + sign, Font.boldSystemFont(size * .36), white); by.addSpacer(1); say(by, unit, Font.semiboldSystemFont(size * .36), soft); } r.addSpacer(); };
+    const head = (box, wide, name, note) => { const r = line(box, wide, 14); say(r, name, Font.semiboldSystemFont(11), soft); r.addSpacer(); if (note) say(r, note, Font.semiboldSystemFont(11), soft); };
     const slate = hex('86abc5');
     w.addSpacer();
     if (small) {
-      const head = line(w, all, 12); say(head, date, Font.semiboldSystemFont(11), soft); head.addSpacer();
-      number(w, q.weight, 'lb', all, 32); change(w, q.weight, '%', all); w.addSpacer(5); trend(w, q.weight, all, 26, slate); w.addSpacer(6);
+      head(w, all, 'Weight', date); number(w, q.weight, 'lb', '%', all, 31); w.addSpacer(4); trend(w, q.weight, all, screen < 390 ? 30 : 38, slate); w.addSpacer(7);
       const fat = line(w, all, 15); say(fat, 'Body fat', Font.mediumSystemFont(11), soft); fat.addSpacer(); say(fat, q.fat.now == null ? '–' : Model.one(q.fat.now).toFixed(1) + '%', Font.boldSystemFont(12), white); if (q.fat.move != null) { fat.addSpacer(4); say(fat, signed1(q.fat.move), Font.semiboldSystemFont(10), soft); }
     } else {
-      const wide = Math.floor((all - 24) / 2), row = w.addStack(), part = (name, side, unit, sign, color) => {
-        const box = row.addStack(); box.layoutVertically(); const head = line(box, wide, 12); say(head, name, Font.semiboldSystemFont(11), soft); head.addSpacer();
-        number(box, side, unit, wide, 30); change(box, side, sign, wide); box.addSpacer(8); trend(box, side, wide, family === 'large' ? 120 : screen < 390 ? 36 : 42, color); };
-      part(date, q.weight, 'lb', '%', slate); row.addSpacer(24); part('Body fat', q.fat, '%', '', hex('a67de6'));
+      const wide = Math.floor((all - 24) / 2), row = w.addStack(), part = (name, side, unit, sign, color, note) => {
+        const box = row.addStack(); box.layoutVertically(); head(box, wide, name, note); number(box, side, unit, sign, wide, 33); box.addSpacer(6); trend(box, side, wide, family === 'large' ? 130 : screen < 390 ? 44 : 54, color); };
+      part('Weight', q.weight, 'lb', '%', slate); row.addSpacer(24); part('Body fat', q.fat, '%', '', hex('a67de6'), date);
     }
     w.addSpacer(); return w;
   }

@@ -190,12 +190,15 @@ const Model = (() => {
   }
 
   /* The scale over the last 2 weeks. The change is the average of the newest 3 weigh-ins against the average of the oldest 3 in those 2 weeks (fewer while there
-     are fewer), so one odd morning doesn't decide it. Weight changes in percent. Body fat is already a percentage, so it changes in points. */
+     are fewer), so one odd morning doesn't decide it. Weight changes in percent. Body fat is already a percentage, so it changes in points.
+     A weigh-in far from the rest (3 times their usual spread, and at least 1.5%), like one in the evening with clothes on, is left out of the change and
+     the graph (unless it's the newest), and the others set the graph's range, lo to hi. The range follows how much they vary, down to 1 lb or half a point, so small changes show and noise doesn't look big. */
   function scale(H, today) {
     const weeks = (pts) => pts.filter((p) => p.day.slice(0, 10) > shift(today, -14)), last = (pts) => pts.length ? pts[pts.length - 1] : null;
-    const side = (pts, change) => { const on = weeks(pts), k = Math.min(3, on.length >> 1); return {now: last(pts) ? last(pts).y : null, points: on, since: on.length ? on[0].day.slice(0, 10) : null,
-      move: k < 2 ? null : change(mean(on.slice(-k).map((p) => p.y)), mean(on.slice(0, k).map((p) => p.y)))}; };
-    const at = last(H.weight); return at ? {at: at.day, weight: side(H.weight, (a, b) => (a / b - 1) * 100), fat: side(H.fat, (a, b) => a - b)} : null;
+    const lbs = weeks(H.weight), mid = middle(lbs.map((p) => p.y)), far = (p) => Math.abs(p.y - mid), limit = Math.max(4.45 * middle(lbs.map(far)), mid * .015), odd = new Set(lbs.length < 6 ? [] : lbs.filter((p) => far(p) > limit).map((p) => p.day));
+    const side = (pts, change, least) => { const on = weeks(pts), fit = on.filter((p) => !odd.has(p.day)), ys = fit.map((p) => p.y), k = Math.min(3, fit.length >> 1), lo = Math.min(...ys), hi = Math.max(...ys), more = Math.max(0, least - (hi - lo)) / 2;
+      return {now: last(pts) ? last(pts).y : null, points: on.filter((p) => !odd.has(p.day) || p === last(on)), lo: ys.length ? lo - more : null, hi: ys.length ? hi + more : null, move: k < 2 ? null : change(mean(ys.slice(-k)), mean(ys.slice(0, k)))}; };
+    const at = last(H.weight); return at ? {at: at.day, weight: side(H.weight, (a, b) => (a / b - 1) * 100, 1), fat: side(H.fat, (a, b) => a - b, .5)} : null;
   }
 
   /* The few numbers the widgets show, on the Mac and on the iPhone */
